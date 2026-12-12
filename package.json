@@ -1,0 +1,19 @@
+{
+  "name": "agent-office-deck",
+  "version": "1.0.0",
+  "description": "Pixel-art AI Agent Virtual Office for Ulanzi D200X Stream Deck",
+  "type": "module",
+  "engines": {
+    "node": ">=20.0.0"
+  },
+  "scripts": {
+    "test": "node --test tests/*.test.mjs",
+    "dev": "node core/hub-server.mjs",
+    "install:plugin": "node scripts/install-plugin.mjs",
+    "install:agy-hook": "node scripts/install-antigravity-hook.mjs",
+    "install:profile": "python3 scripts/apply-d200x-profile.py"
+  },
+  "dependencies": {
+    "ws": "^8.18.0"
+  }
+}

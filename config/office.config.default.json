@@ -1,0 +1,9 @@
+{
+  "version": 1,
+  "animationFps": 10,
+  "approvalEscalateMs": 1500,
+  "doneAutoClearMs": 60000,
+  "staleTimeoutMs": 600000,
+  "pinnedDesks": [],
+  "personas": {}
+}

@@ -1,0 +1,121 @@
+{
+  "UUID": "com.local.agentoffice.plugin",
+  "Name": "Agent Office Deck",
+  "Description": "Live pixel-art AI Agent office cubicles, approval alerts, and one-tap focus on your Ulanzi D200X.",
+  "Author": "Local Customization",
+  "Version": "1.0.0",
+  "Icon": "resources/icon.png",
+  "Category": "Agent Office",
+  "CategoryIcon": "resources/icon.png",
+  "CodePath": "plugin/app.js",
+  "Type": "JavaScript",
+  "PrivateAPI": true,
+  "SupportedInMultiActions": false,
+  "Actions": [
+    {
+      "Name": "Office Desk",
+      "Tooltip": "Pixel-art AI agent workstation tile. Press to focus app or inspect urgent task.",
+      "Icon": "resources/icon.png",
+      "UUID": "com.local.agentoffice.plugin.desk",
+      "States": [
+        {
+          "Image": "resources/icon.png"
+        }
+      ],
+      "SupportedInMultiActions": false,
+      "Controllers": [
+        "Keypad"
+      ]
+    },
+    {
+      "Name": "Office Action",
+      "Tooltip": "Smart context button: jumps to approval, clears completed tasks, or opens Web Console.",
+      "Icon": "resources/icon.png",
+      "UUID": "com.local.agentoffice.plugin.action",
+      "States": [
+        {
+          "Image": "resources/icon.png"
+        }
+      ],
+      "SupportedInMultiActions": false,
+      "Controllers": [
+        "Keypad"
+      ]
+    },
+    {
+      "Name": "Office Banner",
+      "Tooltip": "Wide reception status strip (458x196) for D200X mini screen. Press to open Web Console.",
+      "Icon": "resources/icon.png",
+      "UUID": "com.local.agentoffice.plugin.banner",
+      "States": [
+        {
+          "Image": "resources/banner_placeholder.png"
+        }
+      ],
+      "SupportedInMultiActions": false,
+      "Controllers": [
+        "Keypad"
+      ]
+    },
+    {
+      "Name": "Office Page",
+      "Tooltip": "Navigate virtual office pages (prev / next) with off-page approval alert dot.",
+      "Icon": "resources/icon.png",
+      "UUID": "com.local.agentoffice.plugin.page",
+      "States": [
+        {
+          "Image": "resources/icon.png"
+        }
+      ],
+      "SupportedInMultiActions": false,
+      "Controllers": [
+        "Keypad"
+      ]
+    },
+    {
+      "Name": "Office Page Knob",
+      "Tooltip": "Rotate to switch office pages; press to open Web Console.",
+      "Icon": "resources/icon.png",
+      "UUID": "com.local.agentoffice.plugin.pageknob",
+      "States": [
+        {
+          "Image": "resources/icon.png"
+        }
+      ],
+      "SupportedInMultiActions": false,
+      "Controllers": [
+        "Encoder"
+      ],
+      "Encoder": {
+        "layout": "$UA1"
+      }
+    },
+    {
+      "Name": "Office Filter Knob",
+      "Tooltip": "Rotate or press to cycle agent source filters (all / active / antigravity / claude-code).",
+      "Icon": "resources/icon.png",
+      "UUID": "com.local.agentoffice.plugin.filterknob",
+      "States": [
+        {
+          "Image": "resources/icon.png"
+        }
+      ],
+      "SupportedInMultiActions": false,
+      "Controllers": [
+        "Encoder"
+      ],
+      "Encoder": {
+        "layout": "$UA1"
+      }
+    }
+  ],
+  "OS": [
+    {
+      "Platform": "mac",
+      "MinimumVersion": "10.15"
+    }
+  ],
+  "Software": {
+    "MinVersion": "3.0.11"
+  }
+}

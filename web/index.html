@@ -1,0 +1,934 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Agent Office — D200X Console</title>
+  <style>
+    :root {
+      --bg: #070b14;
+      --panel: #0f172a;
+      --panel-2: #162033;
+      --border: #24324a;
+      --text: #e2e8f0;
+      --muted: #94a3b8;
+      --accent: #38bdf8;
+      --warn: #f59e0b;
+      --ok: #10b981;
+      --err: #ef4444;
+    }
+
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      background: radial-gradient(circle at top, #111c33 0%, var(--bg) 55%);
+      color: var(--text);
+      font-family: ui-sans-serif, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      min-height: 100vh;
+      padding: 20px;
+    }
+
+    .wrap {
+      max-width: 1240px;
+      margin: 0 auto;
+      display: grid;
+      gap: 18px;
+    }
+
+    header {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 14px 18px;
+    }
+
+    .title-group h1 {
+      margin: 0;
+      font-size: 18px;
+      letter-spacing: 0.3px;
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+
+    .dot {
+      width: 9px;
+      height: 9px;
+      border-radius: 50%;
+      background: var(--ok);
+      box-shadow: 0 0 8px var(--ok);
+      display: inline-block;
+    }
+    .dot.offline { background: var(--err); box-shadow: 0 0 8px var(--err); }
+
+    .subtitle {
+      margin-top: 4px;
+      font-size: 12px;
+      color: var(--muted);
+    }
+
+    .stats-bar {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      align-items: center;
+    }
+
+    .pill {
+      font-size: 12px;
+      font-weight: 600;
+      padding: 5px 10px;
+      border-radius: 999px;
+      background: var(--panel-2);
+      border: 1px solid var(--border);
+      color: var(--text);
+    }
+    .pill.work { border-color: #0284c7; color: #7dd3fc; }
+    .pill.wait { border-color: #d97706; color: #fcd34d; }
+    .pill.done { border-color: #059669; color: #6ee7b7; }
+    .pill.err { border-color: #dc2626; color: #fca5a5; }
+
+    .sim-bar {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      align-items: center;
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 12px 16px;
+    }
+
+    .sim-label {
+      font-size: 12px;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.7px;
+      color: var(--muted);
+      margin-right: 6px;
+    }
+
+    button {
+      background: var(--panel-2);
+      color: var(--text);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 7px 12px;
+      font-size: 12px;
+      font-weight: 600;
+      cursor: pointer;
+      transition: transform 0.08s ease, border-color 0.15s ease, background 0.15s ease;
+    }
+    button:hover { border-color: var(--accent); background: #1c2942; }
+    button:active { transform: scale(0.97); }
+    button.primary { background: #0284c7; border-color: #38bdf8; color: #fff; }
+    button.primary:hover { background: #0369a1; }
+    button.warn { border-color: #b45309; color: #fcd34d; }
+    button.ok { border-color: #047857; color: #6ee7b7; }
+    button.danger { border-color: #991b1b; color: #fca5a5; }
+
+    .toast {
+      margin-left: auto;
+      font-size: 12px;
+      color: var(--accent);
+      min-height: 16px;
+    }
+
+    .main-grid {
+      display: grid;
+      grid-template-columns: minmax(0, 1.35fr) minmax(320px, 1fr);
+      gap: 18px;
+      align-items: start;
+    }
+
+    @media (max-width: 1024px) {
+      .main-grid { grid-template-columns: 1fr; }
+    }
+
+    /* Hardware D200X Shell */
+    .deck-shell {
+      background: linear-gradient(165deg, #1b2230 0%, #0d121b 100%);
+      border: 2px solid #2d384d;
+      border-radius: 22px;
+      padding: 20px;
+      box-shadow: 0 24px 50px rgba(0, 0, 0, 0.55), inset 0 1px 0 rgba(255, 255, 255, 0.06);
+    }
+
+    .deck-top {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      margin-bottom: 12px;
+      font-size: 11px;
+      color: #64748b;
+      letter-spacing: 1px;
+      text-transform: uppercase;
+    }
+
+    .d200x-matrix {
+      display: grid;
+      grid-template-columns: repeat(5, minmax(0, 1fr));
+      gap: 12px;
+      align-items: center;
+    }
+
+    .key-cell {
+      position: relative;
+      aspect-ratio: 1 / 1;
+      background: #05080f;
+      border: 2px solid #283347;
+      border-radius: 14px;
+      overflow: hidden;
+      cursor: pointer;
+      padding: 0;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      box-shadow: inset 0 2px 6px rgba(0, 0, 0, 0.8), 0 3px 6px rgba(0, 0, 0, 0.35);
+    }
+    .key-cell:hover { border-color: var(--accent); }
+    .key-cell:active { transform: scale(0.96); }
+
+    .key-cell img {
+      width: 100%;
+      height: 100%;
+      display: block;
+      object-fit: contain;
+      image-rendering: pixelated;
+    }
+
+    .key-coord {
+      position: absolute;
+      top: 4px;
+      left: 6px;
+      font-size: 9px;
+      color: rgba(148, 163, 184, 0.45);
+      pointer-events: none;
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+    }
+
+    .banner-cell {
+      grid-column: span 2;
+      aspect-ratio: 458 / 196;
+      background: #05080f;
+      border: 2px solid #283347;
+      border-radius: 14px;
+      overflow: hidden;
+      position: relative;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      box-shadow: inset 0 2px 8px rgba(0, 0, 0, 0.85);
+    }
+
+    .banner-cell img {
+      width: 100%;
+      height: 100%;
+      display: block;
+      object-fit: contain;
+      image-rendering: pixelated;
+    }
+
+    .knob-cell {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 6px;
+      padding: 6px;
+      background: #0b101b;
+      border: 1px solid #232d40;
+      border-radius: 14px;
+    }
+
+    .knob-dial {
+      width: 82%;
+      aspect-ratio: 1 / 1;
+      border-radius: 50%;
+      border: 3px solid #334155;
+      background: #05080f;
+      overflow: hidden;
+      cursor: pointer;
+      position: relative;
+      box-shadow: 0 6px 14px rgba(0, 0, 0, 0.6), inset 0 0 0 2px rgba(255, 255, 255, 0.05);
+    }
+    .knob-dial:hover { border-color: var(--accent); }
+    .knob-dial img {
+      width: 100%;
+      height: 100%;
+      display: block;
+      object-fit: cover;
+    }
+
+    .knob-static {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      text-align: center;
+      font-size: 11px;
+      font-weight: 700;
+      color: #cbd5e1;
+      cursor: default;
+      background: radial-gradient(circle at 35% 35%, #1e293b, #070b14);
+    }
+
+    .knob-controls {
+      display: flex;
+      gap: 4px;
+      width: 100%;
+      justify-content: center;
+      align-items: center;
+    }
+
+    .knob-controls button {
+      padding: 2px 8px;
+      font-size: 11px;
+      border-radius: 6px;
+    }
+
+    .knob-tag {
+      font-size: 10px;
+      color: var(--muted);
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+    }
+
+    /* Side Panel: Config + Roster */
+    .side-stack {
+      display: grid;
+      gap: 16px;
+    }
+
+    .card {
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 14px 16px;
+    }
+
+    .card h2 {
+      margin: 0 0 10px 0;
+      font-size: 14px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+    }
+
+    .form-grid {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 8px;
+      margin-bottom: 12px;
+    }
+
+    label.field {
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+      font-size: 11px;
+      color: var(--muted);
+    }
+
+    input, select {
+      background: #080d18;
+      color: var(--text);
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      padding: 6px 8px;
+      font-size: 12px;
+      width: 100%;
+    }
+    input:focus, select:focus {
+      outline: none;
+      border-color: var(--accent);
+    }
+
+    .section-title {
+      font-size: 12px;
+      font-weight: 700;
+      color: #cbd5e1;
+      margin: 12px 0 6px 0;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+    }
+
+    .list-rows {
+      display: grid;
+      gap: 6px;
+    }
+
+    .row-item {
+      display: grid;
+      gap: 6px;
+      align-items: center;
+      background: var(--panel-2);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 6px;
+    }
+
+    .pin-row {
+      grid-template-columns: 54px 1fr 90px 1fr 56px 1fr 28px;
+    }
+
+    .persona-row {
+      grid-template-columns: 1fr 1fr 56px 1fr 28px;
+    }
+
+    .icon-btn {
+      padding: 4px 0;
+      text-align: center;
+      color: #fca5a5;
+      border-color: #7f1d1d;
+    }
+
+    .roster-table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 12px;
+    }
+    .roster-table th, .roster-table td {
+      text-align: left;
+      padding: 6px 6px;
+      border-bottom: 1px solid var(--border);
+    }
+    .roster-table th {
+      color: var(--muted);
+      font-weight: 600;
+      font-size: 11px;
+    }
+
+    .status-tag {
+      display: inline-block;
+      padding: 2px 6px;
+      border-radius: 5px;
+      font-size: 10px;
+      font-weight: 700;
+      text-transform: uppercase;
+    }
+    .st-working { background: rgba(14, 165, 233, 0.2); color: #7dd3fc; }
+    .st-approval { background: rgba(245, 158, 11, 0.25); color: #fcd34d; }
+    .st-done { background: rgba(16, 185, 129, 0.2); color: #6ee7b7; }
+    .st-error { background: rgba(239, 68, 68, 0.2); color: #fca5a5; }
+    .st-idle { background: rgba(100, 116, 139, 0.2); color: #cbd5e1; }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <header>
+      <div class="title-group">
+        <h1><span id="connDot" class="dot"></span>Agent Office — Ulanzi D200X Console</h1>
+        <div class="subtitle">1:1 Hardware Simulator (5×4 Matrix) · Live Pixel SVG Bridge · Local Hub http://127.0.0.1:3916</div>
+      </div>
+      <div class="stats-bar">
+        <span class="pill" id="statTotal">TOTAL 0</span>
+        <span class="pill work" id="statWork">WORK 0</span>
+        <span class="pill wait" id="statWait">WAIT 0</span>
+        <span class="pill done" id="statDone">DONE 0</span>
+        <span class="pill err" id="statErr">ERR 0</span>
+        <span class="pill" id="statPage">P1/1</span>
+        <span class="pill" id="statFilter">ALL</span>
+      </div>
+    </header>
+
+    <section class="sim-bar">
+      <span class="sim-label">Simulate</span>
+      <button class="primary" onclick="runSim('demo')">Demo Team</button>
+      <button class="warn" onclick="runSim('approval')">Trigger Approval</button>
+      <button class="ok" onclick="runSim('done')">Mark Done</button>
+      <button class="danger" onclick="runSim('error')">Trigger Error</button>
+      <button onclick="runSim('stress')">15-Agent Stress</button>
+      <button onclick="runSim('clear')">Clear All</button>
+      <span class="toast" id="toast"></span>
+    </section>
+
+    <div class="main-grid">
+      <section class="deck-shell">
+        <div class="deck-top">
+          <span>ULANZI D200X · 5×4 LAYOUT</span>
+          <span id="frameIndicator">FRAME 0</span>
+        </div>
+
+        <div class="d200x-matrix">
+          <!-- Row 0: Desks 0..4 -->
+          <button class="key-cell" onclick="pressDesk(0)" title="Desk 0 (0_0)"><span class="key-coord">0_0</span><img id="img-desk-0" alt="Desk 0" /></button>
+          <button class="key-cell" onclick="pressDesk(1)" title="Desk 1 (1_0)"><span class="key-coord">1_0</span><img id="img-desk-1" alt="Desk 1" /></button>
+          <button class="key-cell" onclick="pressDesk(2)" title="Desk 2 (2_0)"><span class="key-coord">2_0</span><img id="img-desk-2" alt="Desk 2" /></button>
+          <button class="key-cell" onclick="pressDesk(3)" title="Desk 3 (3_0)"><span class="key-coord">3_0</span><img id="img-desk-3" alt="Desk 3" /></button>
+          <button class="key-cell" onclick="pressDesk(4)" title="Desk 4 (4_0)"><span class="key-coord">4_0</span><img id="img-desk-4" alt="Desk 4" /></button>
+
+          <!-- Row 1: Desks 5..9 -->
+          <button class="key-cell" onclick="pressDesk(5)" title="Desk 5 (0_1)"><span class="key-coord">0_1</span><img id="img-desk-5" alt="Desk 5" /></button>
+          <button class="key-cell" onclick="pressDesk(6)" title="Desk 6 (1_1)"><span class="key-coord">1_1</span><img id="img-desk-6" alt="Desk 6" /></button>
+          <button class="key-cell" onclick="pressDesk(7)" title="Desk 7 (2_1)"><span class="key-coord">2_1</span><img id="img-desk-7" alt="Desk 7" /></button>
+          <button class="key-cell" onclick="pressDesk(8)" title="Desk 8 (3_1)"><span class="key-coord">3_1</span><img id="img-desk-8" alt="Desk 8" /></button>
+          <button class="key-cell" onclick="pressDesk(9)" title="Desk 9 (4_1)"><span class="key-coord">4_1</span><img id="img-desk-9" alt="Desk 9" /></button>
+
+          <!-- Row 2: 5h Usage (0_2), Weekly (1_2), Action (2_2), Wide Banner (3_2 span 2) -->
+          <div class="key-cell" title="5h Usage (0_2 · Gemini Usage Monitor)" style="cursor: default; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:4px; background:#14161b; border-color:#3b82f6;">
+            <span class="key-coord">0_2</span>
+            <span style="font-size:11px; font-weight:800; color:#60a5fa;">5H USAGE</span>
+            <span style="font-size:10px; color:var(--muted);">Gemini Monitor</span>
+          </div>
+          <div class="key-cell" title="Weekly Usage (1_2 · Gemini Usage Monitor)" style="cursor: default; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:4px; background:#14161b; border-color:#8b5cf6;">
+            <span class="key-coord">1_2</span>
+            <span style="font-size:11px; font-weight:800; color:#a78bfa;">WEEKLY</span>
+            <span style="font-size:10px; color:var(--muted);">Gemini Monitor</span>
+          </div>
+          <button class="key-cell" onclick="pressAction()" title="Action Key (2_2)"><span class="key-coord">2_2</span><img id="img-action" alt="Action Key" /></button>
+          <div class="banner-cell" title="Break Room Lounge (3_2)">
+            <span class="key-coord">3_2</span>
+            <img id="img-banner" alt="Break Room Lounge" />
+          </div>
+
+          <!-- Row 3: Prev 0_3, Next 1_3, Page Knob 2_3, Profile Knob 3_3, Filter Knob 4_3 -->
+          <button class="key-cell" onclick="stepPage(-1)" title="Prev Page (0_3)"><span class="key-coord">0_3</span><img id="img-page-prev" alt="Prev Page" /></button>
+          <button class="key-cell" onclick="stepPage(1)" title="Next Page (1_3)"><span class="key-coord">1_3</span><img id="img-page-next" alt="Next Page" /></button>
+
+          <div class="knob-cell" title="Page Knob (2_3)">
+            <div class="knob-dial" onclick="stepPage(1)"><img id="img-knob-page" alt="Page Knob" /></div>
+            <div class="knob-controls">
+              <button onclick="stepPage(-1)">-</button>
+              <span class="knob-tag">2_3 PAGE</span>
+              <button onclick="stepPage(1)">+</button>
+            </div>
+          </div>
+
+          <div class="knob-cell" title="Profile Switcher Knob (3_3)">
+            <div class="knob-dial knob-static">
+              <span>AGENT</span>
+              <span style="color: var(--accent);">OFFICE</span>
+            </div>
+            <div class="knob-controls">
+              <span class="knob-tag">3_3 PROFILE</span>
+            </div>
+          </div>
+
+          <div class="knob-cell" title="Filter Knob (4_3)">
+            <div class="knob-dial" onclick="cycleFilter(1)"><img id="img-knob-filter" alt="Filter Knob" /></div>
+            <div class="knob-controls">
+              <button onclick="cycleFilter(-1)">-</button>
+              <span class="knob-tag">4_3 FILTER</span>
+              <button onclick="cycleFilter(1)">+</button>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <aside class="side-stack">
+        <section class="card">
+          <h2>
+            <span>Active Agents Roster</span>
+            <button onclick="clearDone()">Clear Done</button>
+          </h2>
+          <table class="roster-table">
+            <thead>
+              <tr>
+                <th>Name</th>
+                <th>Source</th>
+                <th>Status</th>
+                <th>Tool</th>
+                <th></th>
+              </tr>
+            </thead>
+            <tbody id="rosterBody">
+              <tr><td colspan="5" style="color: var(--muted);">No active agents.</td></tr>
+            </tbody>
+          </table>
+        </section>
+
+        <section class="card">
+          <h2>
+            <span>Office Config</span>
+            <button class="primary" onclick="saveConfigFromUi()">Save Config</button>
+          </h2>
+
+          <div class="form-grid">
+            <label class="field">
+              Animation FPS (1-15)
+              <input id="cfgFps" type="number" min="1" max="15" step="1" />
+            </label>
+            <label class="field">
+              Approval Escalate (ms)
+              <input id="cfgApprovalMs" type="number" min="0" step="100" />
+            </label>
+            <label class="field">
+              Done Auto-Clear (ms)
+              <input id="cfgDoneMs" type="number" min="100" step="1000" />
+            </label>
+            <label class="field">
+              Stale Timeout (ms)
+              <input id="cfgStaleMs" type="number" min="1000" step="1000" />
+            </label>
+          </div>
+
+          <div class="section-title">
+            <span>Pinned Desks (Slot 0..9)</span>
+            <button onclick="addPinnedRow()">+ Add Pin</button>
+          </div>
+          <div id="pinnedList" class="list-rows"></div>
+
+          <div class="section-title">
+            <span>Personas (Custom Name & Avatar 0..7)</span>
+            <button onclick="addPersonaRow()">+ Add Persona</button>
+          </div>
+          <div id="personasList" class="list-rows"></div>
+        </section>
+      </aside>
+    </div>
+  </div>
+
+  <script>
+    const lastSrc = new Map();
+    let frameIndex = 0;
+    let latestSnapshot = null;
+    let configDirty = false;
+    let editPinned = [];
+    let editPersonas = [];
+    let currentFps = 10;
+    let anyAnimated = false;
+    let animTimer = null;
+    let frameInFlight = false;
+    let stateInFlight = false;
+
+    function showToast(msg) {
+      const el = document.getElementById('toast');
+      el.textContent = msg;
+      clearTimeout(showToast._t);
+      showToast._t = setTimeout(() => { el.textContent = ''; }, 3000);
+    }
+
+    function setImg(id, dataUrl) {
+      if (!dataUrl || lastSrc.get(id) === dataUrl) return;
+      const el = document.getElementById(id);
+      if (el) {
+        el.src = dataUrl;
+        lastSrc.set(id, dataUrl);
+      }
+    }
+
+    async function api(method, path, body) {
+      const opts = { method, headers: {} };
+      if (body !== undefined) {
+        opts.headers['Content-Type'] = 'application/json';
+        opts.body = JSON.stringify(body);
+      }
+      const res = await fetch(path, opts);
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      return res.json();
+    }
+
+    function setAnimFps(nextFps) {
+      const clamped = Math.max(1, Math.min(15, Math.floor(Number(nextFps) || 10)));
+      if (animTimer && clamped === currentFps) return;
+      currentFps = clamped;
+      if (animTimer) clearInterval(animTimer);
+      animTimer = setInterval(() => {
+        if (anyAnimated) {
+          refreshFrame(false);
+        }
+      }, Math.max(66, Math.round(1000 / currentFps)));
+    }
+
+    async function refreshFrame(force = false) {
+      if (frameInFlight && !force) return;
+      frameInFlight = true;
+      try {
+        const f = frameIndex;
+        const data = await api('GET', `/api/render/frame?frame=${f}`);
+        if (Array.isArray(data.desks)) {
+          for (const d of data.desks) {
+            setImg(`img-desk-${d.slotIndex}`, d.dataUrl);
+          }
+        }
+        if (data.banner) setImg('img-banner', data.banner.dataUrl);
+        if (data.action) setImg('img-action', data.action.dataUrl);
+        if (data.pagePrev) setImg('img-page-prev', data.pagePrev.dataUrl);
+        if (data.pageNext) setImg('img-page-next', data.pageNext.dataUrl);
+        if (data.knobPage) setImg('img-knob-page', data.knobPage.dataUrl);
+        if (data.knobFilter) setImg('img-knob-filter', data.knobFilter.dataUrl);
+
+        anyAnimated = Boolean(data.animated);
+        document.getElementById('frameIndicator').textContent = anyAnimated
+          ? `${currentFps} FPS · FRAME ${(f % 8) + 1}/8`
+          : 'STATIC';
+        frameIndex = anyAnimated ? (f + 1) % 8 : 0;
+      } catch {
+        // handled by state poll
+      } finally {
+        frameInFlight = false;
+      }
+    }
+
+    async function refreshState() {
+      if (stateInFlight) return;
+      stateInFlight = true;
+      try {
+        const snapshot = await api('GET', '/api/state');
+        latestSnapshot = snapshot;
+        document.getElementById('connDot').classList.remove('offline');
+        updateStats(snapshot);
+        renderRoster(snapshot);
+        if (snapshot.config) {
+          setAnimFps(snapshot.config.animationFps ?? 10);
+          if (!configDirty) {
+            populateConfig(snapshot.config);
+          }
+        }
+      } catch {
+        document.getElementById('connDot').classList.add('offline');
+      } finally {
+        stateInFlight = false;
+      }
+    }
+
+    async function refreshAll() {
+      await refreshState();
+      await refreshFrame(true);
+    }
+
+    function updateStats(s) {
+      const c = s.counts || {};
+      document.getElementById('statTotal').textContent = `TOTAL ${c.total ?? 0}`;
+      document.getElementById('statWork').textContent = `WORK ${c.working ?? 0}`;
+      document.getElementById('statWait').textContent = `WAIT ${c.approval ?? 0}`;
+      document.getElementById('statDone').textContent = `DONE ${c.done ?? 0}`;
+      document.getElementById('statErr').textContent = `ERR ${c.error ?? 0}`;
+      document.getElementById('statPage').textContent = `P${(s.page ?? 0) + 1}/${s.totalPages ?? 1}`;
+      document.getElementById('statFilter').textContent = String(s.filter || 'all').toUpperCase();
+    }
+
+    function renderRoster(s) {
+      const tbody = document.getElementById('rosterBody');
+      const agents = s.allAgents || [];
+      if (agents.length === 0) {
+        tbody.innerHTML = '<tr><td colspan="5" style="color: var(--muted);">No active agents.</td></tr>';
+        return;
+      }
+      tbody.innerHTML = '';
+      for (const a of agents) {
+        const tr = document.createElement('tr');
+        const tdName = document.createElement('td');
+        tdName.textContent = a.displayName || a.agentId;
+        const tdSrc = document.createElement('td');
+        tdSrc.textContent = `${a.source || 'custom'}${a.kind === 'subagent' ? ' (sub)' : ''}`;
+        const tdStatus = document.createElement('td');
+        const span = document.createElement('span');
+        span.className = `status-tag st-${a.status || 'idle'}`;
+        span.textContent = a.status || 'idle';
+        tdStatus.appendChild(span);
+        const tdTool = document.createElement('td');
+        tdTool.textContent = a.toolBadge || a.toolName || '-';
+        const tdAct = document.createElement('td');
+        const btn = document.createElement('button');
+        btn.textContent = '×';
+        btn.title = 'Dismiss agent';
+        btn.onclick = () => dismissAgent(a.agentId);
+        tdAct.appendChild(btn);
+        tr.append(tdName, tdSrc, tdStatus, tdTool, tdAct);
+        tbody.appendChild(tr);
+      }
+    }
+
+    async function pressDesk(slotIndex) {
+      const res = await api('POST', `/api/desk/${slotIndex}/press`, {});
+      showToast(`Desk ${slotIndex}: ${res.action}${res.appName ? ' -> ' + res.appName : ''}`);
+      await refreshAll();
+    }
+
+    async function pressAction() {
+      const res = await api('POST', '/api/action/press', {});
+      showToast(`Action: ${res.action}`);
+      await refreshAll();
+    }
+
+    async function stepPage(delta) {
+      const res = await api('POST', '/api/page', { delta });
+      showToast(`Page ${res.page + 1}/${res.totalPages}`);
+      await refreshAll();
+    }
+
+    async function cycleFilter(delta) {
+      const res = await api('POST', '/api/filter', { delta });
+      showToast(`Filter: ${res.filter.toUpperCase()}`);
+      await refreshAll();
+    }
+
+    async function clearDone() {
+      const res = await api('POST', '/api/clear-done', {});
+      showToast(`Cleared ${res.cleared} done agent(s)`);
+      await refreshAll();
+    }
+
+    async function dismissAgent(agentId) {
+      await api('POST', '/api/event', { agentId, event: 'session_end' });
+      showToast(`Dismissed ${agentId}`);
+      await refreshAll();
+    }
+
+    async function runSim(scenario) {
+      await api('POST', '/api/simulate', { scenario });
+      showToast(`Simulated: ${scenario}`);
+      await refreshAll();
+    }
+
+    function populateConfig(cfg) {
+      document.getElementById('cfgFps').value = cfg.animationFps ?? 10;
+      document.getElementById('cfgApprovalMs').value = cfg.approvalEscalateMs ?? 1500;
+      document.getElementById('cfgDoneMs').value = cfg.doneAutoClearMs ?? 60000;
+      document.getElementById('cfgStaleMs').value = cfg.staleTimeoutMs ?? 600000;
+      editPinned = (cfg.pinnedDesks || []).map((p) => ({ ...p }));
+      editPersonas = Object.entries(cfg.personas || {}).map(([key, val]) => ({
+        key,
+        displayName: val.displayName || '',
+        avatarId: val.avatarId ?? 0,
+        appName: val.appName || '',
+      }));
+      renderPinnedList();
+      renderPersonasList();
+    }
+
+    function markConfigDirty() {
+      configDirty = true;
+    }
+
+    function renderPinnedList() {
+      const box = document.getElementById('pinnedList');
+      if (editPinned.length === 0) {
+        box.innerHTML = '<div style="font-size:11px;color:var(--muted);">No pinned desks configured.</div>';
+        return;
+      }
+      box.innerHTML = '';
+      editPinned.forEach((p, idx) => {
+        const row = document.createElement('div');
+        row.className = 'row-item pin-row';
+        row.innerHTML = `
+          <input type="number" min="0" max="9" value="${p.slot ?? 0}" title="Slot 0..9" />
+          <input type="text" placeholder="Label" value="${escapeAttr(p.label || '')}" />
+          <select title="Source">
+            <option value="">Any</option>
+            <option value="antigravity" ${p.source === 'antigravity' ? 'selected' : ''}>antigravity</option>
+            <option value="claude-code" ${p.source === 'claude-code' ? 'selected' : ''}>claude-code</option>
+            <option value="codex" ${p.source === 'codex' ? 'selected' : ''}>codex</option>
+            <option value="openclaw" ${p.source === 'openclaw' ? 'selected' : ''}>openclaw</option>
+          </select>
+          <input type="text" placeholder="Role" value="${escapeAttr(p.role || '')}" />
+          <input type="number" min="0" max="7" value="${p.avatarId ?? 0}" title="Avatar 0..7" />
+          <input type="text" placeholder="App" value="${escapeAttr(p.appName || '')}" />
+          <button class="icon-btn" title="Remove">×</button>
+        `;
+        const inputs = row.querySelectorAll('input, select');
+        inputs[0].oninput = (e) => { markConfigDirty(); p.slot = Number(e.target.value); };
+        inputs[1].oninput = (e) => { markConfigDirty(); p.label = e.target.value; };
+        inputs[2].onchange = (e) => { markConfigDirty(); p.source = e.target.value; };
+        inputs[3].oninput = (e) => { markConfigDirty(); p.role = e.target.value; };
+        inputs[4].oninput = (e) => { markConfigDirty(); p.avatarId = Number(e.target.value); };
+        inputs[5].oninput = (e) => { markConfigDirty(); p.appName = e.target.value; };
+        row.querySelector('button').onclick = () => {
+          markConfigDirty();
+          editPinned.splice(idx, 1);
+          renderPinnedList();
+        };
+        box.appendChild(row);
+      });
+    }
+
+    function renderPersonasList() {
+      const box = document.getElementById('personasList');
+      if (editPersonas.length === 0) {
+        box.innerHTML = '<div style="font-size:11px;color:var(--muted);">No persona overrides configured.</div>';
+        return;
+      }
+      box.innerHTML = '';
+      editPersonas.forEach((p, idx) => {
+        const row = document.createElement('div');
+        row.className = 'row-item persona-row';
+        row.innerHTML = `
+          <input type="text" placeholder="agentId or role" value="${escapeAttr(p.key || '')}" />
+          <input type="text" placeholder="Display name" value="${escapeAttr(p.displayName || '')}" />
+          <input type="number" min="0" max="7" value="${p.avatarId ?? 0}" title="Avatar 0..7" />
+          <input type="text" placeholder="App name" value="${escapeAttr(p.appName || '')}" />
+          <button class="icon-btn" title="Remove">×</button>
+        `;
+        const inputs = row.querySelectorAll('input');
+        inputs[0].oninput = (e) => { markConfigDirty(); p.key = e.target.value; };
+        inputs[1].oninput = (e) => { markConfigDirty(); p.displayName = e.target.value; };
+        inputs[2].oninput = (e) => { markConfigDirty(); p.avatarId = Number(e.target.value); };
+        inputs[3].oninput = (e) => { markConfigDirty(); p.appName = e.target.value; };
+        row.querySelector('button').onclick = () => {
+          markConfigDirty();
+          editPersonas.splice(idx, 1);
+          renderPersonasList();
+        };
+        box.appendChild(row);
+      });
+    }
+
+    function addPinnedRow() {
+      markConfigDirty();
+      const used = new Set(editPinned.map((p) => Number(p.slot)));
+      let nextSlot = 0;
+      while (used.has(nextSlot) && nextSlot < 9) nextSlot += 1;
+      editPinned.push({ slot: nextSlot, label: 'Lead', source: 'antigravity', role: '', avatarId: 0, appName: 'Antigravity' });
+      renderPinnedList();
+    }
+
+    function addPersonaRow() {
+      markConfigDirty();
+      editPersonas.push({ key: '', displayName: '', avatarId: 0, appName: '' });
+      renderPersonasList();
+    }
+
+    function escapeAttr(str) {
+      return String(str).replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;');
+    }
+
+    async function saveConfigFromUi() {
+      const personas = {};
+      for (const p of editPersonas) {
+        const k = String(p.key || '').trim();
+        if (!k) continue;
+        personas[k] = {
+          displayName: String(p.displayName || '').trim() || undefined,
+          avatarId: Number.isInteger(Number(p.avatarId)) ? Number(p.avatarId) : undefined,
+          appName: String(p.appName || '').trim() || undefined,
+        };
+      }
+
+      const payload = {
+        animationFps: Number(document.getElementById('cfgFps').value),
+        approvalEscalateMs: Number(document.getElementById('cfgApprovalMs').value),
+        doneAutoClearMs: Number(document.getElementById('cfgDoneMs').value),
+        staleTimeoutMs: Number(document.getElementById('cfgStaleMs').value),
+        pinnedDesks: editPinned,
+        personas,
+      };
+      const res = await api('PUT', '/api/config', payload);
+      configDirty = false;
+      populateConfig(res.config);
+      setAnimFps(res.config.animationFps ?? 10);
+      showToast('Config saved');
+      await refreshAll();
+    }
+
+    document.getElementById('cfgFps').addEventListener('input', markConfigDirty);
+    document.getElementById('cfgApprovalMs').addEventListener('input', markConfigDirty);
+    document.getElementById('cfgDoneMs').addEventListener('input', markConfigDirty);
+    document.getElementById('cfgStaleMs').addEventListener('input', markConfigDirty);
+
+    setAnimFps(10);
+    refreshAll();
+    setInterval(async () => {
+      await refreshState();
+      if (!anyAnimated) {
+        await refreshFrame(false);
+      }
+    }, 500);
+  </script>
+</body>
+</html>

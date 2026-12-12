@@ -1,0 +1,15 @@
+{
+  "name": "agent-office-deck-plugin",
+  "version": "1.0.0",
+  "description": "Ulanzi Deck plugin rendering live AI agent office cubicles and status hub.",
+  "author": "Local Customization",
+  "license": "MIT",
+  "main": "plugin/app.js",
+  "type": "module",
+  "scripts": {
+    "start": "node plugin/app.js"
+  },
+  "dependencies": {
+    "ws": "^8.18.0"
+  }
+}
