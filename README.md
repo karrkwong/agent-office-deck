@@ -10,20 +10,24 @@ Turn your **Ulanzi D200X** stream controller—or any web browser—into a live 
 
 ## Features
 
-- **Live Pixel Desks (10 at a time + paging)**: Active agents sit at bright, glowing monitors. Finished agents turn off their screens and relax with playful idle animations. Blocked tasks flash so you can tap a key to jump straight to the right app window.
-- **Interactive Break Room**: Idle agents hang out in the wide lounge strip and walk out to their desks whenever a task starts—tap the lounge screen anytime to look around different areas.
-- **Cross-Desk Teamwork & Swarms**: When agents read each other's work, message a teammate, or collaborate in **Antigravity Swarm** mode, they walk across keys to hand off files and line up cleanly at the lead's desk.
-- **No Hardware Required to Try**: Includes a built-in 1:1 browser simulator so you can test every state and customize your office before setting up hardware.
+- **Spot stalled agents in a blink** — Active desks glow while they work; blocked tasks flash so one tap jumps you straight to the right window.
+- **Work vs. off-duty at a glance** — Finished agents power off their monitors and kick back (chair spins, coffee breaks, paper planes) before clocking out.
+- **A live break room on the wide screen** — Idle agents hang out in the lounge and walk to their desks when work starts. Tap to pan around.
+- **Teamwork across keys** — Agents walk from desk to desk to borrow files, chat, or line up at the lead's desk in Antigravity Swarm mode.
+- **No hardware required to try** — Launch the built-in browser simulator to preview everything in seconds.
 
 ---
 
 ## What's Supported (v1.0)
 
-| Area | Support | Notes |
+| Area | Support | Status |
 | :--- | :--- | :--- |
-| **Hardware** | **Ulanzi D200X** & Browser Simulator | Built for the D200X 5×4 layout; D200 / D200H are not supported yet. |
-| **OS** | **macOS** *(full)* · Windows / Linux *(browser only)* | Physical Ulanzi Studio setup requires macOS; the browser simulator runs anywhere Node.js works. |
-| **AI Agents** | **Antigravity**, **Claude Code**, & **Custom** | Native Antigravity & Swarm support (verified), Claude Code hook installer included, plus a simple HTTP endpoint for any tool or script. |
+| **Hardware** | **Ulanzi D200X** & Browser Simulator | Verified on D200X *(D200 / D200H not supported yet)* |
+| **OS** | **macOS** *(full)* · Windows / Linux *(browser only)* | Physical hardware setup is macOS-only in v1.0 |
+| **AI Agents** | **Antigravity** *(incl. Subagents & Swarm)* | **Verified** |
+| **Other Agents** | **Claude Code** & **Custom HTTP** | **Unverified** — hook script and HTTP endpoint are included, not yet verified in real use |
+
+> **Note:** Only **Antigravity** has been verified so far. Support for Claude Code and other agents is experimental and has not been verified yet.
 
 ---
 
@@ -54,7 +58,7 @@ npm run install:profile
 
 Then restart **Ulanzi Studio** to start streaming live desks to your D200X. *(Tip: pass `--set-default` to `npm run install:profile` if you want `Agent_Office` as your global default profile.)*
 
-### 3. Connect Claude Code or Any Custom Tool
+### 3. Connect Claude Code or Any Custom Tool *(Experimental / Unverified)*
 
 **Claude Code:**
 ```bash
