@@ -60,6 +60,11 @@ const KEY_TO_SLOT = Object.freeze({
 const ENCODER_KEYS = new Set(['2_3', '3_3', '4_3']);
 const STATE_TICK_MS = 500;
 const DEFAULT_ANIM_FPS = 10;
+const USB_UNITS_PER_SEC = 8.0;
+const MAX_USB_BURST_UNITS = 4.0;
+const MAX_PUSHES_PER_PASS = 2;
+const DISCRETE_COALESCE_MS = 80;
+const RENDER_COALESCE_MS = 45;
 
 const $UD = new UlanziApi();
 const INSTANCES = new Map();
@@ -67,9 +72,11 @@ const INSTANCES = new Map();
 let isConnected = false;
 let frameIndex = 0;
 let anyVisibleAnimated = false;
-let renderScheduled = false;
+let renderCoalesceTimer = null;
 let animTimer = null;
 let currentAnimFps = 0;
+let usbBudgetTokens = MAX_USB_BURST_UNITS;
+let lastBudgetRefillAt = Date.now();
 
 function log(...args) {
   console.log('[agent-office]', ...args);
@@ -184,21 +191,32 @@ function renderPayloadForInstance(inst, snapshot, frame) {
   }
 }
 
-function computeStructuralKey(inst, snapshot) {
+function computeDiscreteStateKey(inst, snapshot) {
   switch (inst.actionUuid) {
     case ACTION_DESK: {
       const slotIdx = resolveDeskSlot(inst.settings, inst.key);
       const d = snapshot?.desks?.[slotIdx] || {};
       const vo = d.visitOverlay;
-      const voKey = vo ? `${vo.role}|${Math.floor((vo.progress || 0) * 16)}|${vo.targetSlot ?? ''}` : '';
-      return `${slotIdx}|${d.occupied ? 1 : 0}|${d.status || 'idle'}|${d.displayName || ''}|${d.toolBadge || ''}|${d.avatarId ?? 0}|${d.transition?.phase || ''}|${voKey}`;
+      const pb = d.passByOverlay;
+      return [
+        slotIdx,
+        d.occupied ? 1 : 0,
+        d.status || 'idle',
+        d.displayName || '',
+        d.swarmRole || '',
+        d.avatarId ?? 0,
+        d.transition?.phase || '',
+        vo?.role || '',
+        vo?.targetSlot ?? '',
+        pb ? 1 : 0,
+      ].join('|');
     }
     case ACTION_BANNER: {
       const c = snapshot?.counts || {};
       const l = snapshot?.lounge || null;
       const u = snapshot?.urgentApproval || null;
       const uKey = u ? `${u.slotIndex}:${u.toolBadge || ''}:${u.displayName || ''}` : '';
-      return `${c.working || 0},${c.approval || 0},${c.done || 0},${c.error || 0}|${snapshot?.page ?? 0}/${snapshot?.totalPages ?? 1}|${snapshot?.filter || 'all'}|${l?.hasTransitioning ? 1 : 0}|${l?.loungeCount ?? ''}|${Math.round((l?.camera?.x || 0) / 4)}|${l?.camera?.mode || ''}|${uKey}`;
+      return `${c.working || 0},${c.approval || 0},${c.done || 0},${c.error || 0}|${snapshot?.page ?? 0}/${snapshot?.totalPages ?? 1}|${snapshot?.filter || 'all'}|${l?.loungeCount ?? ''}|${l?.camera?.mode || ''}|${uKey}`;
     }
     case ACTION_ACTION: {
       const c = snapshot?.counts || {};
@@ -222,20 +240,21 @@ function resolveMinPushIntervalMs(inst, snapshot) {
   const userMinMs = Math.round(1000 / resolveAnimationFps());
   switch (inst.actionUuid) {
     case ACTION_BANNER: {
-      const base = (snapshot?.lounge?.hasTransitioning || snapshot?.lounge?.camera?.isMoving) ? 145 : 240;
+      const base = (snapshot?.lounge?.hasTransitioning || snapshot?.lounge?.camera?.isMoving) ? 300 : 480;
       return Math.max(base, userMinMs);
     }
     case ACTION_DESK: {
       const slotIdx = resolveDeskSlot(inst.settings, inst.key);
       const d = snapshot?.desks?.[slotIdx];
-      if (d?.visitOverlay) return Math.max(140, userMinMs);
       const tPhase = d?.transition?.phase || '';
-      if (tPhase === 'entering' || tPhase === 'leaving') return Math.max(145, userMinMs);
+      if (d?.visitOverlay || d?.passByOverlay || tPhase === 'entering' || tPhase === 'leaving') {
+        return Math.max(180, userMinMs);
+      }
       if (d && (d.status === 'working' || d.status === 'approval' || d.status === 'error' || tPhase === 'incoming')) {
-        return Math.max(170, userMinMs);
+        return Math.max(250, userMinMs);
       }
       if (d && d.status === 'done') {
-        return Math.max(220, userMinMs);
+        return Math.max(360, userMinMs);
       }
       return 0;
     }
@@ -250,56 +269,226 @@ function resolveMinPushIntervalMs(inst, snapshot) {
   }
 }
 
+function resolveUsbUnitCost(inst) {
+  return inst.actionUuid === ACTION_BANNER ? 2.5 : 1.0;
+}
+
+function isInstanceAnimatedExpected(inst, snapshot) {
+  if (!inst || !inst.active) return false;
+  switch (inst.actionUuid) {
+    case ACTION_BANNER:
+      return true;
+    case ACTION_DESK: {
+      const slotIdx = resolveDeskSlot(inst.settings, inst.key);
+      const d = snapshot?.desks?.[slotIdx];
+      if (!d) return Boolean(inst.lastAnimated);
+      const tPhase = d.transition?.phase || '';
+      if (d.visitOverlay || d.passByOverlay) return true;
+      if (tPhase === 'incoming' || tPhase === 'entering' || tPhase === 'leaving') return true;
+      return Boolean(d.occupied && d.status && d.status !== 'idle');
+    }
+    case ACTION_ACTION:
+      return (snapshot?.counts?.approval || 0) > 0;
+    case ACTION_PAGE: {
+      const dir = resolvePageDirection(inst.settings, inst.key);
+      return Boolean(snapshot?.hasApprovalOffPage?.[dir]);
+    }
+    default:
+      return false;
+  }
+}
+
+function resolveInstancePriority(inst, snapshot, discreteChanged) {
+  const c = snapshot?.counts || {};
+  if (inst.actionUuid === ACTION_DESK) {
+    const slotIdx = resolveDeskSlot(inst.settings, inst.key);
+    const d = snapshot?.desks?.[slotIdx];
+    const tPhase = d?.transition?.phase || '';
+    if (discreteChanged) {
+      return (d?.status === 'approval' || d?.status === 'error') ? 0 : 1;
+    }
+    if (d?.visitOverlay || d?.passByOverlay || tPhase === 'entering' || tPhase === 'leaving') {
+      return 2;
+    }
+    if (d && (d.status === 'working' || d.status === 'approval' || d.status === 'error' || tPhase === 'incoming')) {
+      return 3;
+    }
+    return 4;
+  }
+  if (discreteChanged) {
+    if ((c.approval || 0) > 0 || (c.error || 0) > 0) return 0;
+    return 1;
+  }
+  if (inst.actionUuid === ACTION_BANNER) return 5;
+  return 3;
+}
+
+function refillUsbBudget(now) {
+  const dtMs = Math.max(0, Math.min(2000, now - lastBudgetRefillAt));
+  lastBudgetRefillAt = now;
+  usbBudgetTokens = Math.min(MAX_USB_BURST_UNITS, usbBudgetTokens + (dtMs / 1000) * USB_UNITS_PER_SEC);
+}
+
+function renderAndPushInstance(inst, snapshot, discreteKey, now, cost = 0) {
+  const rendered = renderPayloadForInstance(inst, snapshot, inst.animFrame);
+  if (!rendered || !rendered.dataUrl) {
+    return { animated: false, sent: false };
+  }
+
+  const text = inst.isEncoder ? rendered.text || '' : '';
+  const cacheKey = `${rendered.dataUrl}|${text}`;
+  const animated = Boolean(rendered.animated);
+
+  if (isConnected) {
+    const needsWire = inst.lastRenderKey !== cacheKey;
+    inst.lastSentAt = now;
+    inst.lastStateKey = discreteKey;
+    inst.lastAnimated = animated;
+    if (needsWire) {
+      inst.lastRenderKey = cacheKey;
+      usbBudgetTokens = Math.max(-1.0, usbBudgetTokens - cost);
+      $UD.setBaseDataIcon(inst.context, rendered.dataUrl, text);
+      return { animated, sent: true };
+    }
+  }
+  return { animated, sent: false };
+}
+
 function renderInstance(inst, snapshot, force = false) {
   if (!inst || !inst.active) return false;
   const now = Date.now();
-  const structuralKey = computeStructuralKey(inst, snapshot);
-  const minIntervalMs = resolveMinPushIntervalMs(inst, snapshot);
-  const stateChanged = structuralKey !== inst.lastStateKey;
+  refillUsbBudget(now);
 
-  if (!force && !stateChanged) {
-    if (!inst.lastAnimated) return false;
-    if (now - inst.lastSentAt < minIntervalMs) return true;
-    inst.animFrame = (inst.animFrame + 1) & 0x7fffffff;
-  } else if (stateChanged && !inst.lastAnimated) {
+  const discreteKey = computeDiscreteStateKey(inst, snapshot);
+  const minIntervalMs = resolveMinPushIntervalMs(inst, snapshot);
+  const discreteChanged = discreteKey !== inst.lastStateKey;
+
+  if (!force) {
+    const sinceSent = now - inst.lastSentAt;
+    const isDueDiscrete = discreteChanged && sinceSent >= DISCRETE_COALESCE_MS;
+    const isDueAnim = inst.lastAnimated && sinceSent >= minIntervalMs;
+    if (!isDueDiscrete && !isDueAnim) {
+      return isInstanceAnimatedExpected(inst, snapshot);
+    }
+    if (isDueAnim && !discreteChanged) {
+      inst.animFrame = (inst.animFrame + 1) & 0x7fffffff;
+    } else if (discreteChanged && !inst.lastAnimated) {
+      inst.animFrame = 0;
+    }
+  } else if (discreteChanged && !inst.lastAnimated) {
     inst.animFrame = 0;
   }
 
   const buffered = $UD?.websocket?.bufferedAmount || 0;
   if (!force && buffered > 128 * 1024) {
-    return inst.lastAnimated;
+    return isInstanceAnimatedExpected(inst, snapshot);
   }
 
-  const rendered = renderPayloadForInstance(inst, snapshot, inst.animFrame);
-  if (!rendered || !rendered.dataUrl) return false;
-
-  const text = inst.isEncoder ? rendered.text || '' : '';
-  const cacheKey = `${rendered.dataUrl}|${text}`;
-  if (isConnected) {
-    if (force || stateChanged || inst.lastRenderKey !== cacheKey) {
-      inst.lastRenderKey = cacheKey;
-      inst.lastSentAt = now;
-      inst.lastStateKey = structuralKey;
-      inst.lastAnimated = Boolean(rendered.animated);
-      $UD.setBaseDataIcon(inst.context, rendered.dataUrl, text);
-    } else {
-      inst.lastSentAt = now;
-      inst.lastStateKey = structuralKey;
-      inst.lastAnimated = Boolean(rendered.animated);
-    }
-  }
-  return Boolean(rendered.animated);
+  const res = renderAndPushInstance(inst, snapshot, discreteKey, now, force ? 0 : resolveUsbUnitCost(inst));
+  return res.animated;
 }
 
 function renderAllInstances(force = false) {
   const snapshot = hub.getSnapshot();
+  const now = Date.now();
+  refillUsbBudget(now);
+
+  if (force) {
+    let animated = false;
+    for (const inst of INSTANCES.values()) {
+      if (!inst || !inst.active) continue;
+      const discreteKey = computeDiscreteStateKey(inst, snapshot);
+      if (discreteKey !== inst.lastStateKey && !inst.lastAnimated) {
+        inst.animFrame = 0;
+      }
+      const res = renderAndPushInstance(inst, snapshot, discreteKey, now, 0);
+      if (res.animated || isInstanceAnimatedExpected(inst, snapshot)) {
+        animated = true;
+      }
+    }
+    anyVisibleAnimated = animated;
+    return;
+  }
+
+  const buffered = $UD?.websocket?.bufferedAmount || 0;
+  const socketBacklogged = buffered > 128 * 1024;
+
   let animated = false;
+  let deferredDiscreteMs = null;
+  const candidates = [];
+
   for (const inst of INSTANCES.values()) {
-    if (renderInstance(inst, snapshot, force)) {
-      animated = true;
+    if (!inst || !inst.active) continue;
+    const expectedAnim = isInstanceAnimatedExpected(inst, snapshot);
+    if (expectedAnim) animated = true;
+
+    const discreteKey = computeDiscreteStateKey(inst, snapshot);
+    const discreteChanged = discreteKey !== inst.lastStateKey;
+    const minIntervalMs = resolveMinPushIntervalMs(inst, snapshot);
+    const sinceSent = now - inst.lastSentAt;
+
+    const isDueDiscrete = discreteChanged && sinceSent >= DISCRETE_COALESCE_MS;
+    const isDueAnim = inst.lastAnimated && sinceSent >= minIntervalMs;
+
+    if (discreteChanged && !isDueDiscrete) {
+      const wait = Math.max(15, DISCRETE_COALESCE_MS - sinceSent);
+      deferredDiscreteMs = deferredDiscreteMs === null ? wait : Math.min(deferredDiscreteMs, wait);
+      continue;
+    }
+
+    if (!isDueDiscrete && !isDueAnim) continue;
+
+    const tier = resolveInstancePriority(inst, snapshot, discreteChanged);
+    candidates.push({
+      inst,
+      discreteKey,
+      discreteChanged,
+      isDueAnim,
+      tier,
+      lastSentAt: inst.lastSentAt || 0,
+      cost: resolveUsbUnitCost(inst),
+    });
+  }
+
+  if (!socketBacklogged && candidates.length > 0) {
+    candidates.sort((a, b) => (a.tier - b.tier) || (a.lastSentAt - b.lastSentAt));
+
+    let pushedCount = 0;
+    let hasDeferredReady = false;
+    for (const c of candidates) {
+      if (pushedCount >= MAX_PUSHES_PER_PASS) {
+        hasDeferredReady = true;
+        break;
+      }
+      const allowUrgentBorrow = c.tier === 0 && usbBudgetTokens > -1.0;
+      if (!allowUrgentBorrow && usbBudgetTokens < c.cost) {
+        hasDeferredReady = true;
+        continue;
+      }
+
+      if (c.discreteChanged && !c.inst.lastAnimated) {
+        c.inst.animFrame = 0;
+      } else if (c.isDueAnim) {
+        c.inst.animFrame = (c.inst.animFrame + 1) & 0x7fffffff;
+      }
+
+      const res = renderAndPushInstance(c.inst, snapshot, c.discreteKey, now, c.cost);
+      if (res.animated) animated = true;
+      if (res.sent) {
+        pushedCount += 1;
+      }
+    }
+
+    if (hasDeferredReady && !animated) {
+      const waitMs = Math.max(40, Math.round(1000 / USB_UNITS_PER_SEC));
+      deferredDiscreteMs = deferredDiscreteMs === null ? waitMs : Math.min(deferredDiscreteMs, waitMs);
     }
   }
+
   anyVisibleAnimated = animated;
+  if (deferredDiscreteMs !== null) {
+    scheduleRender(false, deferredDiscreteMs);
+  }
 }
 
 function resolveAnimationFps() {
@@ -331,22 +520,26 @@ function syncAnimationTimer() {
   log(`animation loop set to ${targetFps} fps (${intervalMs}ms)`);
 }
 
-function scheduleRender(force = false) {
+function scheduleRender(force = false, delayMs = RENDER_COALESCE_MS) {
   syncAnimationTimer();
   if (force) {
+    if (renderCoalesceTimer) {
+      clearTimeout(renderCoalesceTimer);
+      renderCoalesceTimer = null;
+    }
     renderAllInstances(true);
     return;
   }
-  if (renderScheduled) return;
-  renderScheduled = true;
-  queueMicrotask(() => {
-    renderScheduled = false;
+  if (renderCoalesceTimer) return;
+  const wait = Math.max(10, Math.trunc(Number(delayMs) || RENDER_COALESCE_MS));
+  renderCoalesceTimer = setTimeout(() => {
+    renderCoalesceTimer = null;
     try {
       renderAllInstances(false);
     } catch (err) {
       log('render error:', err?.message || err);
     }
-  });
+  }, wait);
 }
 
 function ensureInstance(context, settings = {}) {
