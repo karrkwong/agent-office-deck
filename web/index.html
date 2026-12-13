@@ -453,7 +453,10 @@
       <section class="deck-shell">
         <div class="deck-top">
           <span>ULANZI D200X · 5×4 LAYOUT</span>
-          <span id="frameIndicator">FRAME 0</span>
+          <span style="display:flex;align-items:center;gap:8px;">
+            <button id="fpsModeBtn" onclick="toggleFpsMode()" title="Switch between hardware-matched cadence and raw max FPS" style="font-size:11px;padding:3px 8px;">HW SYNC</button>
+            <span id="frameIndicator">FRAME 0</span>
+          </span>
         </div>
 
         <div class="d200x-matrix">
@@ -593,6 +596,7 @@
     let editPinned = [];
     let editPersonas = [];
     let currentFps = 10;
+    let hwSyncMode = true;
     let anyAnimated = false;
     let animTimer = null;
     let frameInFlight = false;
@@ -625,16 +629,67 @@
       return res.json();
     }
 
+    function toggleFpsMode() {
+      hwSyncMode = !hwSyncMode;
+      const btn = document.getElementById('fpsModeBtn');
+      if (btn) {
+        btn.textContent = hwSyncMode ? 'HW SYNC' : 'MAX FPS';
+        btn.style.borderColor = hwSyncMode ? 'var(--accent)' : '';
+        btn.style.color = hwSyncMode ? 'var(--accent)' : '';
+      }
+      scheduleAnimLoop(true);
+      refreshFrame(false);
+    }
+
+    function resolveEffectiveIntervalMs() {
+      const userMinMs = Math.max(66, Math.round(1000 / Math.max(1, Math.min(15, currentFps))));
+      if (!hwSyncMode) return userMinMs;
+      const s = latestSnapshot;
+      const desks = Array.isArray(s?.desks) ? s.desks : [];
+      if (desks.some((d) => Boolean(d?.visitOverlay))) {
+        return Math.max(140, userMinMs);
+      }
+      const hasCommute = Boolean(s?.lounge?.hasTransitioning || s?.lounge?.camera?.isMoving) ||
+        desks.some((d) => d?.transition?.phase === 'entering' || d?.transition?.phase === 'leaving');
+      if (hasCommute) {
+        return Math.max(145, userMinMs);
+      }
+      const hasActiveDesk = desks.some((d) =>
+        d?.status === 'working' ||
+        d?.status === 'approval' ||
+        d?.status === 'error' ||
+        d?.transition?.phase === 'incoming'
+      );
+      if (hasActiveDesk) {
+        return Math.max(170, userMinMs);
+      }
+      if (desks.some((d) => d?.status === 'done')) {
+        return Math.max(220, userMinMs);
+      }
+      return Math.max(240, userMinMs);
+    }
+
+    function scheduleAnimLoop(reset = false) {
+      if (reset && animTimer) {
+        clearTimeout(animTimer);
+        animTimer = null;
+      }
+      if (animTimer) return;
+      const intervalMs = resolveEffectiveIntervalMs();
+      animTimer = setTimeout(async () => {
+        animTimer = null;
+        if (anyAnimated) {
+          await refreshFrame(false);
+        }
+        scheduleAnimLoop(false);
+      }, intervalMs);
+    }
+
     function setAnimFps(nextFps) {
       const clamped = Math.max(1, Math.min(15, Math.floor(Number(nextFps) || 10)));
-      if (animTimer && clamped === currentFps) return;
+      if (clamped === currentFps && animTimer) return;
       currentFps = clamped;
-      if (animTimer) clearInterval(animTimer);
-      animTimer = setInterval(() => {
-        if (anyAnimated) {
-          refreshFrame(false);
-        }
-      }, Math.max(66, Math.round(1000 / currentFps)));
+      scheduleAnimLoop(true);
     }
 
     async function refreshFrame(force = false) {
@@ -656,8 +711,11 @@
         if (data.knobFilter) setImg('img-knob-filter', data.knobFilter.dataUrl);
 
         anyAnimated = Boolean(data.animated);
+        const effInterval = resolveEffectiveIntervalMs();
+        const effFps = Math.max(1, Math.round(1000 / effInterval));
+        const modeTag = hwSyncMode ? `HW ~${effFps} FPS` : `MAX ${effFps} FPS`;
         document.getElementById('frameIndicator').textContent = anyAnimated
-          ? `${currentFps} FPS · FRAME ${(f % 8) + 1}/8`
+          ? `${modeTag} · FRAME ${(f % 8) + 1}/8`
           : 'STATIC';
         frameIndex = anyAnimated ? (f + 1) % 8 : 0;
       } catch {

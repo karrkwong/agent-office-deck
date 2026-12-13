@@ -219,30 +219,31 @@ function computeStructuralKey(inst, snapshot) {
 }
 
 function resolveMinPushIntervalMs(inst, snapshot) {
+  const userMinMs = Math.round(1000 / resolveAnimationFps());
   switch (inst.actionUuid) {
     case ACTION_BANNER: {
-      if (snapshot?.lounge?.hasTransitioning || snapshot?.lounge?.camera?.isMoving) return 200;
-      return 380;
+      const base = (snapshot?.lounge?.hasTransitioning || snapshot?.lounge?.camera?.isMoving) ? 145 : 240;
+      return Math.max(base, userMinMs);
     }
     case ACTION_DESK: {
       const slotIdx = resolveDeskSlot(inst.settings, inst.key);
       const d = snapshot?.desks?.[slotIdx];
-      if (d?.visitOverlay) return 180;
+      if (d?.visitOverlay) return Math.max(140, userMinMs);
       const tPhase = d?.transition?.phase || '';
-      if (tPhase === 'entering' || tPhase === 'leaving') return 200;
+      if (tPhase === 'entering' || tPhase === 'leaving') return Math.max(145, userMinMs);
       if (d && (d.status === 'working' || d.status === 'approval' || d.status === 'error' || tPhase === 'incoming')) {
-        return 280;
+        return Math.max(170, userMinMs);
       }
       if (d && d.status === 'done') {
-        return 350;
+        return Math.max(220, userMinMs);
       }
       return 0;
     }
     case ACTION_ACTION:
-      return (snapshot?.counts?.approval || 0) > 0 ? 400 : 0;
+      return (snapshot?.counts?.approval || 0) > 0 ? Math.max(280, userMinMs) : 0;
     case ACTION_PAGE: {
       const dir = resolvePageDirection(inst.settings, inst.key);
-      return snapshot?.hasApprovalOffPage?.[dir] ? 400 : 0;
+      return snapshot?.hasApprovalOffPage?.[dir] ? Math.max(280, userMinMs) : 0;
     }
     default:
       return 0;
@@ -315,7 +316,7 @@ function syncAnimationTimer() {
     animTimer = null;
   }
   currentAnimFps = targetFps;
-  const intervalMs = Math.max(125, Math.round(1000 / Math.min(targetFps, 8)));
+  const intervalMs = Math.max(100, Math.round(1000 / Math.min(targetFps, 10)));
   animTimer = setInterval(() => {
     try {
       const loungeStep = typeof hub.stepLounge === 'function' ? hub.stepLounge(Date.now()) : null;
