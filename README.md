@@ -17,11 +17,12 @@ Turn your **Ulanzi D200X** stream controller into a live pixel-art virtual offic
     ├── core/state-engine.mjs   5-state machine, escalation, auto-clear, subagent queue
     ├── core/seat-manager.mjs   Pinned desks, stable dynamic seating, 10-desk pagination
     ├── core/lounge-engine.mjs  820×196 break room commute & smart camera controller (patrol/manual/tracking)
-    └── web/index.html          1:1 dark-mode D200X 5×4 web simulator & config console
+    ├── core/visit-engine.mjs   Cross-desk visits (fetch/chat/deliver), occupied pass-by, Swarm FIFO queue
+    └── web/index.html          1:1 dark-mode D200X 5×4 web simulator (`HW SYNC` cadence) & config console
                                                           │
                                                           ▼
   renderer/ (pure Node.js PNG pixel-art engine)            ▼
-    ├── png-compositor.mjs      200×200 RGB PNG desks  ──▶ ulanzi-plugin/ (D200X WebSocket bridge)
+    ├── png-compositor.mjs      200×200 RGB PNG desks  ──▶ ulanzi-plugin/ (D200X WebSocket + USB token-bucket pacer)
     ├── lounge-renderer.mjs     458×196 2× viewport    ──▶ D200X LCD keys, wide break room & knobs
     └── banner-renderer.mjs     Action, page & knob keys
 ```
@@ -69,8 +70,14 @@ User configuration lives at `~/.agent-office-deck/office.config.json` (editable 
 - `approvalEscalateMs` (default `1500`): Escalates `maybe_approval` tools (like `run_command`, `write_file`, `edit_file`) to `approval` if they stay pending past this threshold.
 - `doneAutoClearMs` (default `60000`): Clears completed (`done`) dynamic desks automatically.
 - `staleTimeoutMs` (default `600000`): Removes inactive zombie sessions.
-- `pinnedDesks`: Array of `{ slot, label, source, role, avatarId, appName }` to reserve specific desks (`0..11`).
+- `pinnedDesks`: Array of `{ slot, label, source, role, avatarId, appName }` to reserve specific desks (`0..9`).
 - `personas`: Map of `agentId`, `role`, or `source:role` to `{ displayName, avatarId, appName }`.
+
+## Cross-Desk Collaboration & Antigravity Swarm
+
+- **Cross-desk visits (`fetch` / `chat`)**: Reading files from another Antigravity conversation brain directory or messaging a sibling conversation sends the worker walking across intermediate keys (`passByOverlay` over occupied non-urgent desks, `relay_walk` over empty desks) to interact inside the target desk (or an empty archive desk fallback for offline conversations).
+- **Antigravity Swarm mode (`deliver` / `LEAD` / FIFO queue)**: Spawning Swarm workers highlights the coordinator with a gold `LEAD` crown, supports `@coordinator` / `@peer` deliveries carrying golden folders, keeps workers seated in persistent `swarm_wait` idle animations, rate-limits `read_board` visits (15s cooldown), and queues concurrent reporters with `SEND` badges.
+- **Hardware pacing**: `ulanzi-plugin/.../plugin/app.js` separates discrete state changes from continuous animation frames using a global USB token bucket (`8.0 units/s`, max 2 pushes/pass) and matches the web console via `HW SYNC` mode (`4.2–7.1 FPS`).
 
 ## Adding New AI Agent Adapters
 
