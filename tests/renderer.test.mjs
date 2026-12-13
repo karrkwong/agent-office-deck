@@ -547,3 +547,30 @@ test('renderDeskSvg renders all cross-desk visit overlays as valid 200x200 PNGs'
   }
   assert.equal(seenUrls.size, overlayCases.length);
 });
+
+test('renderDeskSvg animates target_visit across walk-in, interact, and walk-out phases', () => {
+  clearDeskRenderCache();
+  const walkPhases = [0.10, 0.50, 0.90].map((progress) =>
+    renderDeskSvg(
+      makeDeskSlot({
+        occupied: true,
+        status: 'working',
+        displayName: 'Host',
+        visitOverlay: {
+          role: 'target_visit',
+          progress,
+          enterFromLeft: true,
+          visitorAvatarId: 0,
+          targetSlot: 1,
+          visitType: 'chat',
+          isArchive: false,
+        },
+      }),
+      1
+    )
+  );
+  for (const res of walkPhases) {
+    assertValidDataUrl(res, 200, 200);
+  }
+  assert.equal(new Set(walkPhases.map((r) => r.dataUrl)).size, 3);
+});

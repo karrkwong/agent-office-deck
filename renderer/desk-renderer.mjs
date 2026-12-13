@@ -57,13 +57,14 @@ function normalizeSlot(raw, frameIndex = 0) {
   let visitOverlay = null;
   if (rawVo && rawVo.role) {
     const vProg = Math.max(0, Math.min(1, Number(rawVo.progress) || 0));
-    const vBuckets = rawVo.role === 'target_visit' ? 8 : 12;
+    const vBuckets = rawVo.role === 'target_visit' ? 16 : 12;
     const vBucket = Math.min(vBuckets - 1, Math.floor(vProg * vBuckets));
     visitOverlay = {
       role: String(rawVo.role),
       bucket: vBucket,
       progress: (vBucket + 0.5) / vBuckets,
       facingRight: Boolean(rawVo.facingRight),
+      enterFromLeft: Boolean(rawVo.enterFromLeft),
       visitorAvatarId: Number.isFinite(Number(rawVo.visitorAvatarId))
         ? Math.abs(Math.trunc(Number(rawVo.visitorAvatarId))) % 8
         : 0,
@@ -111,7 +112,7 @@ function normalizeSlot(raw, frameIndex = 0) {
 function buildCacheKey(norm, frame) {
   const vo = norm.visitOverlay;
   const voKey = vo
-    ? `${vo.role}:${vo.bucket}:${vo.facingRight ? 1 : 0}:${vo.visitorAvatarId}:${vo.targetSlot}:${vo.visitType}:${vo.isArchive ? 1 : 0}:${vo.carryingDoc ? 1 : 0}:${vo.targetLabel}`
+    ? `${vo.role}:${vo.bucket}:${vo.facingRight ? 1 : 0}:${vo.enterFromLeft ? 1 : 0}:${vo.visitorAvatarId}:${vo.targetSlot}:${vo.visitType}:${vo.isArchive ? 1 : 0}:${vo.carryingDoc ? 1 : 0}:${vo.targetLabel}`
     : '';
   return [
     norm.slotIndex,

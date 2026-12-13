@@ -156,3 +156,25 @@ test('urgent approval on source desk cancels active visit immediately', () => {
   assert.equal(res.deskOverlays[0], null);
   assert.equal(res.deskOverlays[1], null);
 });
+
+test('target_visit sets enterFromLeft based on arrival direction', () => {
+  const engine = createVisitEngine({ leaveMs: 100, relayMs: 100, holdMs: 500, returnMs: 100 });
+  const desks = makeDesks({
+    0: { agentId: 'a0', displayName: 'LeftBot' },
+    3: { agentId: 'a3', displayName: 'RightBot' },
+  });
+
+  // 0 -> 3 arrives from left edge -> enterFromLeft = true
+  engine.startVisit({ agentId: 'a0', targetAgentId: 'a3', visitType: 'chat' }, desks, 1000);
+  let res = engine.sync(desks, 1350);
+  assert.equal(res.deskOverlays[3]?.role, 'target_visit');
+  assert.equal(res.deskOverlays[3]?.enterFromLeft, true);
+
+  engine.clear();
+
+  // 3 -> 0 arrives from right edge -> enterFromLeft = false
+  engine.startVisit({ agentId: 'a3', targetAgentId: 'a0', visitType: 'chat' }, desks, 2000);
+  res = engine.sync(desks, 2350);
+  assert.equal(res.deskOverlays[0]?.role, 'target_visit');
+  assert.equal(res.deskOverlays[0]?.enterFromLeft, false);
+});

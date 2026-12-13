@@ -8,7 +8,7 @@ import { DESKS_PER_PAGE } from './protocol.mjs';
 
 export const DEFAULT_VISIT_LEAVE_MS = 750;
 export const DEFAULT_VISIT_RELAY_MS = 550;
-export const DEFAULT_VISIT_HOLD_MS = 2200;
+export const DEFAULT_VISIT_HOLD_MS = 2800;
 export const DEFAULT_VISIT_RETURN_MS = 750;
 
 const COLS = 5;
@@ -370,6 +370,10 @@ export function createVisitEngine(options = {}) {
           };
         }
       } else if (v.phase === 'visiting') {
+        const prevSlot = v.relaySlots.length > 0 ? v.relaySlots[v.relaySlots.length - 1] : v.sourceSlot;
+        const enterFromLeft = (prevSlot % COLS) !== (v.targetSlot % COLS)
+          ? (prevSlot % COLS) < (v.targetSlot % COLS)
+          : (v.sourceSlot % COLS) < (v.targetSlot % COLS);
         deskOverlays[v.sourceSlot] = {
           role: 'source_away',
           targetSlot: v.targetSlot,
@@ -380,6 +384,7 @@ export function createVisitEngine(options = {}) {
         deskOverlays[v.targetSlot] = {
           role: 'target_visit',
           progress: v.progress,
+          enterFromLeft,
           visitorAvatarId: v.sourceAvatarId,
           visitorName: v.sourceName,
           visitType: v.visitType,
@@ -442,7 +447,7 @@ export function createVisitEngine(options = {}) {
     }
 
     const sig = activeVisits
-      .map((a) => `${a.id}:${a.phase}:${Math.floor(a.progress * 12)}:${a.targetSlot}`)
+      .map((a) => `${a.id}:${a.phase}:${Math.floor(a.progress * 16)}:${a.targetSlot}`)
       .join('|');
     const changed = sig !== lastOverlaySig;
     lastOverlaySig = sig;

@@ -190,7 +190,7 @@ function computeStructuralKey(inst, snapshot) {
       const slotIdx = resolveDeskSlot(inst.settings, inst.key);
       const d = snapshot?.desks?.[slotIdx] || {};
       const vo = d.visitOverlay;
-      const voKey = vo ? `${vo.role}|${Math.floor((vo.progress || 0) * 12)}|${vo.targetSlot ?? ''}` : '';
+      const voKey = vo ? `${vo.role}|${Math.floor((vo.progress || 0) * 16)}|${vo.targetSlot ?? ''}` : '';
       return `${slotIdx}|${d.occupied ? 1 : 0}|${d.status || 'idle'}|${d.displayName || ''}|${d.toolBadge || ''}|${d.avatarId ?? 0}|${d.transition?.phase || ''}|${voKey}`;
     }
     case ACTION_BANNER: {

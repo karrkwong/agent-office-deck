@@ -1132,26 +1132,46 @@ export function composeDeskPng(baseRgba, norm, theme, frame, options = {}) {
     if (vo.isArchive) {
       addRadialLight(rgba, w, h, 84, 74, 28, 26, '#fbbf24', frame % 2 === 0 ? 0.34 : 0.20);
     }
-    const handedOver = vo.visitType === 'fetch' && voProg > 0.70;
-    if (vo.visitType === 'fetch' && !handedOver) {
-      const fT = Math.min(1, voProg / 0.70);
-      const fx = Math.round(90 + (142 - 90) * fT);
-      const fy = Math.round(92 + (116 - 92) * fT - Math.sin(fT * Math.PI) * 18);
-      drawPixelDocumentFolder(rgba, w, h, fx, fy, frame);
-    }
-    drawDeskWalkingEmployee(rgba, w, h, 160, 150, vo.visitorAvatarId, false, 0, 1, {
-      standing: true,
-      carryingDoc: handedOver,
-      gestureFrame: frame,
-    });
-    if (vo.visitType === 'chat') {
-      if (frame < 4) {
-        drawRoundedRect(rgba, w, h, 76, 24, 38, 18, 5, '#f8fafc', 240, '#38bdf8', 2);
-        drawBitmapText(rgba, w, h, frame % 2 === 0 ? '...' : 'OK', 95, 29, 1, '#0284c7', 'center');
-      } else {
-        drawRoundedRect(rgba, w, h, 134, 46, 38, 18, 5, '#f8fafc', 240, '#a855f7', 2);
-        drawBitmapText(rgba, w, h, frame % 2 === 0 ? '!?' : 'HI', 153, 51, 1, '#9333ea', 'center');
+    const edgeX = vo.enterFromLeft ? -16 : 216;
+    if (voProg < 0.24) {
+      const walkInT = voProg / 0.24;
+      const cx = Math.round(edgeX + (158 - edgeX) * walkInT);
+      if (vo.isArchive && vo.visitType === 'fetch') {
+        drawPixelDocumentFolder(rgba, w, h, 90, 92, frame);
       }
+      drawDeskWalkingEmployee(rgba, w, h, cx, 152, vo.visitorAvatarId, vo.enterFromLeft, Math.floor(walkInT * 8), 1, {
+        gestureFrame: frame,
+      });
+    } else if (voProg <= 0.76) {
+      const actT = (voProg - 0.24) / 0.52;
+      const handedOver = vo.visitType === 'fetch' && actT > 0.65;
+      if (vo.visitType === 'fetch' && !handedOver) {
+        const fT = Math.min(1, actT / 0.65);
+        const fx = Math.round(90 + (142 - 90) * fT);
+        const fy = Math.round(92 + (116 - 92) * fT - Math.sin(fT * Math.PI) * 18);
+        drawPixelDocumentFolder(rgba, w, h, fx, fy, frame);
+      }
+      drawDeskWalkingEmployee(rgba, w, h, 158, 150, vo.visitorAvatarId, false, 0, 1, {
+        standing: true,
+        carryingDoc: handedOver,
+        gestureFrame: frame,
+      });
+      if (vo.visitType === 'chat') {
+        if (frame < 4) {
+          drawRoundedRect(rgba, w, h, 76, 24, 38, 18, 5, '#f8fafc', 240, '#38bdf8', 2);
+          drawBitmapText(rgba, w, h, frame % 2 === 0 ? '...' : 'OK', 95, 29, 1, '#0284c7', 'center');
+        } else {
+          drawRoundedRect(rgba, w, h, 134, 46, 38, 18, 5, '#f8fafc', 240, '#a855f7', 2);
+          drawBitmapText(rgba, w, h, frame % 2 === 0 ? '!?' : 'HI', 153, 51, 1, '#9333ea', 'center');
+        }
+      }
+    } else {
+      const walkOutT = (voProg - 0.76) / 0.24;
+      const cx = Math.round(158 + (edgeX - 158) * walkOutT);
+      drawDeskWalkingEmployee(rgba, w, h, cx, 152, vo.visitorAvatarId, !vo.enterFromLeft, Math.floor(walkOutT * 8), 1, {
+        carryingDoc: vo.visitType === 'fetch',
+        gestureFrame: frame,
+      });
     }
   }
 
