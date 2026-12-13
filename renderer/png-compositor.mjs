@@ -1243,6 +1243,18 @@ export function composeDeskPng(baseRgba, norm, theme, frame, options = {}) {
     }
   }
 
+  // Non-destructive foreground pass-by corridor walker over occupied desks
+  const pb = options.passByOverlay || norm.passByOverlay || null;
+  if (pb && pb.role === 'pass_by') {
+    const pbProg = Math.max(0, Math.min(1, Number(pb.progress) || 0));
+    const rx = pb.facingRight ? Math.round(-16 + pbProg * 232) : Math.round(216 - pbProg * 232);
+    addRadialLight(rgba, w, h, rx, 152, 22, 10, pb.carryingDoc ? '#fbbf24' : '#38bdf8', 0.16);
+    drawDeskWalkingEmployee(rgba, w, h, rx, 156, pb.visitorAvatarId, pb.facingRight, Math.floor(pbProg * 10), 1, {
+      carryingDoc: pb.carryingDoc,
+      gestureFrame: frame,
+    });
+  }
+
   // Outer rounded state border
   let borderColor = theme.border;
   let borderWidth = 2.5;

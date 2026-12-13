@@ -78,6 +78,26 @@ function normalizeSlot(raw, frameIndex = 0) {
       carryingDoc: Boolean(rawVo.carryingDoc),
     };
   }
+  const rawPb = slot.passByOverlay && typeof slot.passByOverlay === 'object' ? slot.passByOverlay : null;
+  let passByOverlay = null;
+  if (rawPb && rawPb.role === 'pass_by') {
+    const pProg = Math.max(0, Math.min(1, Number(rawPb.progress) || 0));
+    const pBucket = Math.min(7, Math.floor(pProg * 8));
+    passByOverlay = {
+      role: 'pass_by',
+      bucket: pBucket,
+      progress: (pBucket + 0.5) / 8,
+      facingRight: Boolean(rawPb.facingRight),
+      visitorAvatarId: Number.isFinite(Number(rawPb.visitorAvatarId))
+        ? Math.abs(Math.trunc(Number(rawPb.visitorAvatarId))) % 8
+        : 0,
+      targetSlot: Number.isInteger(rawPb.targetSlot) ? rawPb.targetSlot : 0,
+      visitType: rawPb.visitType === 'deliver'
+        ? 'deliver'
+        : (rawPb.visitType === 'chat' ? 'chat' : 'fetch'),
+      carryingDoc: Boolean(rawPb.carryingDoc),
+    };
+  }
   const rawFrame = Math.max(0, Math.trunc(Number(frameIndex) || 0));
   const doneCycle = Math.floor(rawFrame / 24);
   let doneMode = 0;
@@ -110,6 +130,7 @@ function normalizeSlot(raw, frameIndex = 0) {
     prevAvatarId: prev && Number.isFinite(Number(prev.avatarId)) ? Math.abs(Math.trunc(Number(prev.avatarId))) % 8 : avatarId,
     prevStatus: prev?.status && validStatuses.has(prev.status) ? prev.status : 'done',
     visitOverlay,
+    passByOverlay,
   };
 }
 
@@ -117,6 +138,10 @@ function buildCacheKey(norm, frame) {
   const vo = norm.visitOverlay;
   const voKey = vo
     ? `${vo.role}:${vo.bucket}:${vo.facingRight ? 1 : 0}:${vo.enterFromLeft ? 1 : 0}:${vo.visitorAvatarId}:${vo.targetSlot}:${vo.visitType}:${vo.isArchive ? 1 : 0}:${vo.carryingDoc ? 1 : 0}:${vo.targetLabel}`
+    : '';
+  const pb = norm.passByOverlay;
+  const pbKey = pb
+    ? `${pb.role}:${pb.bucket}:${pb.facingRight ? 1 : 0}:${pb.visitorAvatarId}:${pb.targetSlot}:${pb.visitType}:${pb.carryingDoc ? 1 : 0}`
     : '';
   return [
     norm.slotIndex,
@@ -136,6 +161,7 @@ function buildCacheKey(norm, frame) {
     norm.prevAvatarId,
     norm.prevStatus,
     voKey,
+    pbKey,
     frame
   ].join('|');
 }
@@ -272,7 +298,7 @@ export function renderDeskSvg(deskSlot, frameIndex = 0) {
     norm.transitionPhase === 'incoming' ||
     norm.transitionPhase === 'entering' ||
     norm.transitionPhase === 'leaving';
-  const animated = ANIMATED_STATES.has(norm.status) || isTransitionAnimated || Boolean(norm.visitOverlay);
+  const animated = ANIMATED_STATES.has(norm.status) || isTransitionAnimated || Boolean(norm.visitOverlay) || Boolean(norm.passByOverlay);
   const rawFrame = Math.trunc(Number(frameIndex) || 0);
   const frame = animated
     ? (((rawFrame % ANIMATION_FRAME_COUNT) + ANIMATION_FRAME_COUNT) % ANIMATION_FRAME_COUNT)
@@ -298,6 +324,7 @@ export function renderDeskSvg(deskSlot, frameIndex = 0) {
       emptyRgba,
       transition: { phase: norm.transitionPhase, progress: norm.transitionProgress },
       visitOverlay: norm.visitOverlay,
+      passByOverlay: norm.passByOverlay,
     });
     pngDataUrl = composed.dataUrl;
     const pixelRects = buildDeskPixelGridSvg(norm, frame);

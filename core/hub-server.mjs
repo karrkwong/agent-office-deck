@@ -269,6 +269,7 @@ export function createOfficeHub(options = {}) {
     const desks = desksWithTransition.map((d, idx) => ({
       ...d,
       visitOverlay: visitRes.deskOverlays[idx] || null,
+      passByOverlay: visitRes.passByOverlays?.[idx] || null,
     }));
     return {
       ...baseSnap,

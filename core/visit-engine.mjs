@@ -7,7 +7,7 @@
 import { DESKS_PER_PAGE } from './protocol.mjs';
 
 export const DEFAULT_VISIT_LEAVE_MS = 750;
-export const DEFAULT_VISIT_RELAY_MS = 550;
+export const DEFAULT_VISIT_RELAY_MS = 450;
 export const DEFAULT_VISIT_HOLD_MS = 2800;
 export const DEFAULT_VISIT_RETURN_MS = 750;
 export const DEFAULT_BOARD_READ_COOLDOWN_MS = 15000;
@@ -34,14 +34,14 @@ function resolveHopFacingRight(prevSlot, hopSlot, nextSlot, fallback = true) {
 }
 
 /**
- * Compute Manhattan intermediate empty desk slots between fromSlot and toSlot (0..9).
- * Skips any slot present in occupiedSet so the walker never steps through an occupied key.
+ * Compute Manhattan intermediate desk slots between fromSlot and toSlot (0..9).
+ * Skips any slot present in blockedSet.
  * @param {number} fromSlot
  * @param {number} toSlot
- * @param {Set<number>} [occupiedSet]
+ * @param {Set<number>} [blockedSet]
  * @returns {number[]}
  */
-export function computeEmptyRelayPath(fromSlot, toSlot, occupiedSet = new Set()) {
+export function computeRelayPath(fromSlot, toSlot, blockedSet = new Set()) {
   if (
     !Number.isInteger(fromSlot) ||
     !Number.isInteger(toSlot) ||
@@ -77,7 +77,19 @@ export function computeEmptyRelayPath(fromSlot, toSlot, occupiedSet = new Set())
     }
   }
 
-  return candidates.filter((slot) => !occupiedSet.has(slot));
+  return candidates.filter((slot) => !(blockedSet && blockedSet.has(slot)));
+}
+
+/**
+ * Compute Manhattan intermediate empty desk slots between fromSlot and toSlot (0..9).
+ * Skips any slot present in occupiedSet so the walker never steps through an occupied key.
+ * @param {number} fromSlot
+ * @param {number} toSlot
+ * @param {Set<number>} [occupiedSet]
+ * @returns {number[]}
+ */
+export function computeEmptyRelayPath(fromSlot, toSlot, occupiedSet = new Set()) {
+  return computeRelayPath(fromSlot, toSlot, occupiedSet);
 }
 
 function pickArchiveSlot(desks, sourceSlot, reservedTargets) {
@@ -128,12 +140,55 @@ export function createVisitEngine(options = {}) {
     return 'fetch';
   }
 
-  function buildOccupiedSet(desks) {
+  function buildUrgentBlockedSet(desks) {
     const set = new Set();
     for (const d of desks) {
-      if (d && d.occupied) set.add(d.slotIndex);
+      if (d && d.occupied && (d.status === 'approval' || d.status === 'error')) {
+        set.add(d.slotIndex);
+      }
     }
     return set;
+  }
+
+  function applyRelayHopOverlay({
+    desks,
+    urgentBlockedSet,
+    deskOverlays,
+    passByOverlays,
+    visit,
+    hopSlot,
+    hopProg,
+    hopFacingRight,
+    carryingDoc,
+  }) {
+    const hopDesk = desks[hopSlot];
+    if (
+      urgentBlockedSet.has(hopSlot)
+      || (hopDesk?.occupied && (hopDesk.status === 'approval' || hopDesk.status === 'error'))
+    ) {
+      return;
+    }
+
+    const payload = {
+      progress: hopProg,
+      facingRight: hopFacingRight,
+      visitorAvatarId: visit.sourceAvatarId,
+      targetSlot: visit.targetSlot,
+      visitType: visit.visitType,
+      carryingDoc,
+    };
+
+    if (hopDesk?.occupied) {
+      passByOverlays[hopSlot] = {
+        role: 'pass_by',
+        ...payload,
+      };
+    } else {
+      deskOverlays[hopSlot] = {
+        role: 'relay_walk',
+        ...payload,
+      };
+    }
   }
 
   function buildReservedArchiveSet() {
@@ -235,9 +290,14 @@ export function createVisitEngine(options = {}) {
       targetLabel = ev.targetLabel || fallbackTag;
     }
 
-    const occupiedSet = buildOccupiedSet(desks);
-    const relaySlots = computeEmptyRelayPath(sourceSlot, targetSlot, occupiedSet);
-    const exitFacingRight = isRightwardStep(sourceSlot, relaySlots.length > 0 ? relaySlots[0] : targetSlot);
+    const blockedSet = buildUrgentBlockedSet(desks);
+    const relaySlots = computeRelayPath(sourceSlot, targetSlot, blockedSet);
+    const firstStepSlot = relaySlots.length > 0 ? relaySlots[0] : targetSlot;
+    const exitFacingRight = isRightwardStep(
+      sourceSlot,
+      firstStepSlot,
+      isRightwardStep(sourceSlot, targetSlot)
+    );
 
     visitSeq += 1;
     const visit = {
@@ -379,6 +439,8 @@ export function createVisitEngine(options = {}) {
 
   function sync(desks = [], now = Date.now(), agents = []) {
     const deskOverlays = Array.from({ length: desks.length }, () => null);
+    const passByOverlays = Array.from({ length: desks.length }, () => null);
+    const urgentBlockedSet = buildUrgentBlockedSet(desks);
     const activeVisits = [];
 
     for (const [sourceId, v] of activeBySource.entries()) {
@@ -487,15 +549,17 @@ export function createVisitEngine(options = {}) {
         const hopSlot = v.relaySlots[hopIdx];
         const nextSlot = seq[hopIdx + 2] ?? v.targetSlot;
         const hopFacingRight = resolveHopFacingRight(seq[hopIdx], hopSlot, nextSlot, v.exitFacingRight);
-        deskOverlays[hopSlot] = {
-          role: 'relay_walk',
-          progress: hopProg,
-          facingRight: hopFacingRight,
-          visitorAvatarId: v.sourceAvatarId,
-          targetSlot: v.targetSlot,
-          visitType: v.visitType,
+        applyRelayHopOverlay({
+          desks,
+          urgentBlockedSet,
+          deskOverlays,
+          passByOverlays,
+          visit: v,
+          hopSlot,
+          hopProg,
+          hopFacingRight,
           carryingDoc: v.visitType === 'deliver',
-        };
+        });
         if (v.isArchive && !deskOverlays[v.targetSlot]) {
           deskOverlays[v.targetSlot] = {
             role: 'archive_standby',
@@ -543,15 +607,17 @@ export function createVisitEngine(options = {}) {
         const hopSlot = rev[hopIdx];
         const nextSlot = seq[hopIdx + 2] ?? v.sourceSlot;
         const hopFacingRight = resolveHopFacingRight(seq[hopIdx], hopSlot, nextSlot, !v.exitFacingRight);
-        deskOverlays[hopSlot] = {
-          role: 'relay_walk',
-          progress: hopProg,
-          facingRight: hopFacingRight,
-          visitorAvatarId: v.sourceAvatarId,
-          targetSlot: v.targetSlot,
-          visitType: v.visitType,
+        applyRelayHopOverlay({
+          desks,
+          urgentBlockedSet,
+          deskOverlays,
+          passByOverlays,
+          visit: v,
+          hopSlot,
+          hopProg,
+          hopFacingRight,
           carryingDoc: v.visitType === 'fetch',
-        };
+        });
       } else if (v.phase === 'returning_home') {
         deskOverlays[v.sourceSlot] = {
           role: 'source_return',
@@ -649,17 +715,28 @@ export function createVisitEngine(options = {}) {
       });
     }
 
+    const passBySigs = [];
+    let hasPassBy = false;
+    for (let slot = 0; slot < passByOverlays.length; slot += 1) {
+      const pb = passByOverlays[slot];
+      if (!pb) continue;
+      hasPassBy = true;
+      passBySigs.push(`pb:${slot}:${Math.floor(pb.progress * 8)}:${pb.facingRight ? 1 : 0}:${pb.carryingDoc ? 1 : 0}`);
+    }
+
     const sig = [
       ...activeVisits.map((a) => `${a.id}:${a.phase}:${Math.floor(a.progress * 16)}:${a.targetSlot}`),
       ...queuedList.map((q) => `q:${q.sourceSlot}:${q.targetSlot}:${q.visitType}`),
+      ...passBySigs,
     ].join('|');
     const changed = sig !== lastOverlaySig;
     lastOverlaySig = sig;
 
     return {
       changed,
-      hasActiveVisits: activeVisits.length > 0 || queuedList.length > 0,
+      hasActiveVisits: activeVisits.length > 0 || queuedList.length > 0 || hasPassBy,
       deskOverlays,
+      passByOverlays,
       activeVisits,
       queuedVisits: queuedList,
     };

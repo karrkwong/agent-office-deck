@@ -3,7 +3,9 @@ import test from 'node:test';
 
 import {
   DEFAULT_BOARD_READ_COOLDOWN_MS,
+  DEFAULT_VISIT_RELAY_MS,
   computeEmptyRelayPath,
+  computeRelayPath,
   createVisitEngine,
 } from '../core/visit-engine.mjs';
 
@@ -286,4 +288,112 @@ test('read_board visit fetches last poster with 15s per-agent cooldown', () => {
     1500 + DEFAULT_BOARD_READ_COOLDOWN_MS
   );
   assert.equal(third.triggered, true);
+});
+
+test('computeRelayPath walks across occupied normal intermediate slots while skipping approval/error slots', () => {
+  assert.equal(DEFAULT_VISIT_RELAY_MS, 450);
+
+  // Normal occupied desks are NOT in blockedSet, so 0 -> 3 walks [1, 2]
+  assert.deepEqual(computeRelayPath(0, 3, new Set()), [1, 2]);
+
+  // Only urgent approval/error slot 1 in blockedSet -> skips 1, keeps normal occupied slot 2
+  assert.deepEqual(computeRelayPath(0, 3, new Set([1])), [2]);
+
+  // Reverse direction 3 -> 0 with urgent slot 2 blocked -> skips 2, keeps slot 1
+  assert.deepEqual(computeRelayPath(3, 0, new Set([2])), [1]);
+
+  // Cross-row 0 -> 7 with slot 1 blocked -> skips 1, walks slot 2
+  assert.deepEqual(computeRelayPath(0, 7, new Set([1])), [2]);
+});
+
+test('swarm deliver from worker-3 (desk 3) to Lead (desk 0) emits passByOverlays[2] without overwriting source_queued', () => {
+  const engine = createVisitEngine({ leaveMs: 200, relayMs: 400, holdMs: 600, returnMs: 200 });
+  const desks = makeDesks({
+    0: { agentId: 'lead', displayName: 'Lead', swarmRole: 'coordinator', status: 'working' },
+    1: { agentId: 'w1', displayName: 'worker-1', role: 'worker-1', swarmRole: 'worker', status: 'working' },
+    2: { agentId: 'w2', displayName: 'worker-2', role: 'worker-2', swarmRole: 'worker', status: 'done' },
+    3: { agentId: 'w3', displayName: 'worker-3', role: 'worker-3', swarmRole: 'worker', status: 'done' },
+  });
+
+  // w3 launches first to Lead (desk 0); w2 queues behind w3 on desk 2 (source_queued)
+  const v3 = engine.startVisit({ agentId: 'w3', targetAgentId: 'lead', visitType: 'deliver', targetLabel: 'LEAD' }, desks, 1000);
+  const q2 = engine.startVisit({ agentId: 'w2', targetAgentId: 'lead', visitType: 'deliver', targetLabel: 'LEAD' }, desks, 1010);
+  assert.equal(v3.phase, 'leaving_home');
+  assert.deepEqual(v3.relaySlots, [2, 1]);
+  assert.equal(v3.exitFacingRight, false);
+  assert.equal(q2.queued, true);
+
+  // t=1300: w3 is in relay_out hop 0 across occupied queued desk 2 -> emits passByOverlays[2] without overwriting source_queued
+  let res = engine.sync(desks, 1300);
+  assert.equal(res.hasActiveVisits, true);
+  assert.equal(res.deskOverlays[3]?.role, 'source_away');
+  assert.equal(res.deskOverlays[2]?.role, 'source_queued');
+  assert.equal(res.passByOverlays[2]?.role, 'pass_by');
+  assert.equal(res.passByOverlays[2]?.facingRight, false);
+  assert.equal(res.passByOverlays[2]?.carryingDoc, true);
+  assert.equal(res.passByOverlays[2]?.visitType, 'deliver');
+  assert.equal(res.passByOverlays[2]?.targetSlot, 0);
+  assert.equal(res.passByOverlays[1], null);
+
+  // t=1700: w3 is in relay_out hop 1 across occupied desk 1 -> emits passByOverlays[1], deskOverlays[2] still source_queued
+  res = engine.sync(desks, 1700);
+  assert.equal(res.deskOverlays[2]?.role, 'source_queued');
+  assert.equal(res.passByOverlays[2], null);
+  assert.equal(res.passByOverlays[1]?.role, 'pass_by');
+  assert.equal(res.passByOverlays[1]?.facingRight, false);
+  assert.equal(res.passByOverlays[1]?.carryingDoc, true);
+  assert.equal(res.deskOverlays[1], null);
+
+  // t=2800: w3 is in relay_back hop 0 across occupied desk 1 (empty-handed after deliver)
+  res = engine.sync(desks, 2800);
+  assert.equal(res.passByOverlays[1]?.role, 'pass_by');
+  assert.equal(res.passByOverlays[1]?.facingRight, true);
+  assert.equal(res.passByOverlays[1]?.carryingDoc, false);
+});
+
+test('urgent approval or error on intermediate occupied desk never gets passByOverlay painted on it', () => {
+  const engine = createVisitEngine({ leaveMs: 200, relayMs: 400, holdMs: 600, returnMs: 200 });
+
+  // Case 1: Desk 1 has approval and Desk 2 has error at visit start -> skipped from relaySlots entirely
+  const desksAtStart = makeDesks({
+    0: { agentId: 'lead', displayName: 'Lead', swarmRole: 'coordinator', status: 'working' },
+    1: { agentId: 'w1', displayName: 'worker-1', status: 'approval' },
+    2: { agentId: 'w2', displayName: 'worker-2', status: 'error' },
+    3: { agentId: 'w3', displayName: 'worker-3', status: 'done' },
+  });
+
+  const vSkipped = engine.startVisit({ agentId: 'w3', targetAgentId: 'lead', visitType: 'deliver' }, desksAtStart, 1000);
+  assert.deepEqual(vSkipped.relaySlots, []);
+
+  // Case 2: Desk 2 is normal at start (included in relaySlots), then transitions to approval/error mid-walk
+  engine.clear();
+  const desksDynamic = makeDesks({
+    0: { agentId: 'lead', displayName: 'Lead', swarmRole: 'coordinator', status: 'working' },
+    1: { agentId: 'w1', displayName: 'worker-1', status: 'working' },
+    2: { agentId: 'w2', displayName: 'worker-2', status: 'working' },
+    3: { agentId: 'w3', displayName: 'worker-3', status: 'done' },
+  });
+
+  const vDyn = engine.startVisit({ agentId: 'w3', targetAgentId: 'lead', visitType: 'deliver' }, desksDynamic, 2000);
+  assert.deepEqual(vDyn.relaySlots, [2, 1]);
+
+  // Mid-walk: desk 2 hits approval -> no passByOverlays[2] or deskOverlays[2]
+  desksDynamic[2].status = 'approval';
+  let res = engine.sync(desksDynamic, 2300);
+  assert.equal(res.passByOverlays[2], null);
+  assert.equal(res.deskOverlays[2], null);
+
+  // Mid-walk: desk 1 hits error -> no passByOverlays[1] or deskOverlays[1]
+  desksDynamic[1].status = 'error';
+  res = engine.sync(desksDynamic, 2700);
+  assert.equal(res.passByOverlays[1], null);
+  assert.equal(res.deskOverlays[1], null);
+
+  // Return trip: desk 1 error and desk 2 approval still never receive passByOverlay
+  res = engine.sync(desksDynamic, 3800);
+  assert.equal(res.passByOverlays[1], null);
+  assert.equal(res.deskOverlays[1], null);
+  res = engine.sync(desksDynamic, 4200);
+  assert.equal(res.passByOverlays[2], null);
+  assert.equal(res.deskOverlays[2], null);
 });

@@ -630,3 +630,85 @@ test('renderDeskSvg renders Swarm deliver handoff phases, source_queued badge, a
   assert.notEqual(queuedWorker.dataUrl, normalWorker.dataUrl);
   assert.notEqual(leadDesk.dataUrl, normalWorker.dataUrl);
 });
+
+test('renderDeskSvg renders non-destructive passByOverlay across working and source_queued occupied desks', () => {
+  clearDeskRenderCache();
+
+  const baseWorkingSlot = makeDeskSlot({
+    slotIndex: 1,
+    occupied: true,
+    status: 'working',
+    displayName: 'worker-1',
+    swarmRole: 'worker',
+    avatarId: 1,
+  });
+  const baseWorking = renderDeskSvg(baseWorkingSlot, 2);
+  assertValidDataUrl(baseWorking, 200, 200);
+
+  const workingPassBy = [0.2, 0.5, 0.8].map((progress) =>
+    renderDeskSvg(
+      {
+        ...baseWorkingSlot,
+        passByOverlay: {
+          role: 'pass_by',
+          progress,
+          facingRight: true,
+          visitorAvatarId: 4,
+          targetSlot: 0,
+          visitType: 'deliver',
+          carryingDoc: true,
+        },
+      },
+      2
+    )
+  );
+  for (const res of workingPassBy) {
+    assert.equal(res.animated, true);
+    assertValidDataUrl(res, 200, 200);
+    assert.notEqual(res.dataUrl, baseWorking.dataUrl);
+  }
+  assert.equal(new Set(workingPassBy.map((r) => r.dataUrl)).size, 3);
+
+  const baseQueuedSlot = makeDeskSlot({
+    slotIndex: 2,
+    occupied: true,
+    status: 'done',
+    displayName: 'worker-2',
+    swarmRole: 'worker',
+    swarmWaiting: true,
+    avatarId: 2,
+    visitOverlay: {
+      role: 'source_queued',
+      progress: 0,
+      targetSlot: 0,
+      visitType: 'deliver',
+      targetLabel: 'Lead',
+    },
+  });
+  const baseQueued = renderDeskSvg(baseQueuedSlot, 1);
+  assertValidDataUrl(baseQueued, 200, 200);
+
+  const queuedPassBy = [0.2, 0.5, 0.8].map((progress) =>
+    renderDeskSvg(
+      {
+        ...baseQueuedSlot,
+        passByOverlay: {
+          role: 'pass_by',
+          progress,
+          facingRight: false,
+          visitorAvatarId: 3,
+          targetSlot: 0,
+          visitType: 'deliver',
+          carryingDoc: true,
+        },
+      },
+      1
+    )
+  );
+  for (const res of queuedPassBy) {
+    assert.equal(res.animated, true);
+    assertValidDataUrl(res, 200, 200);
+    assert.notEqual(res.dataUrl, baseQueued.dataUrl);
+  }
+  assert.equal(new Set(queuedPassBy.map((r) => r.dataUrl)).size, 3);
+});
