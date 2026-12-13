@@ -6,6 +6,8 @@
 
 Turn your **Ulanzi D200X** stream controller—or any web browser—into a live pixel-art office for your AI coding agents. See at a glance who is working, who is waiting for your approval, and who is taking a break in the lounge.
 
+![Agent Office Deck Live Demo](./docs/media/office-hero.gif)
+
 ---
 
 ## Features
@@ -15,6 +17,14 @@ Turn your **Ulanzi D200X** stream controller—or any web browser—into a live 
 - **A live break room on the wide screen** — Idle agents hang out in the lounge and walk to their desks when work starts. Tap to pan around.
 - **Teamwork across keys** — Agents walk from desk to desk to borrow files, chat, or line up at the lead's desk in Antigravity Swarm mode.
 - **No hardware required to try** — Launch the built-in browser simulator to preview everything in seconds.
+
+**Active vs. Off-Duty Desks**
+
+![Working vs Off-Duty Desks](./docs/media/work-vs-break.gif)
+
+**Cross-Desk Teamwork & Swarm Relay**
+
+![Cross-Desk Swarm Relay](./docs/media/swarm-relay.gif)
 
 ---
 
