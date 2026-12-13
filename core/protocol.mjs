@@ -24,6 +24,10 @@ export const VALID_EVENTS = new Set([
   'subagent_pending',
   'visit_start',
   'visit_end',
+  'swarm_wait',
+  'swarm_kill',
+  'board_post',
+  'board_read',
 ]);
 
 export const VALID_APPROVAL_HINTS = new Set(['none', 'maybe_approval', 'immediate']);
@@ -77,6 +81,10 @@ const TOOL_BADGE_EXACT = Object.freeze({
   task: 'SUB',
   dispatch_agent: 'SUB',
   send_message: 'MSG',
+  swarm: 'SWARM',
+  post_message: 'POST',
+  read_board: 'BOARD',
+  swarm_wait: 'WAIT',
 });
 
 /**
@@ -222,8 +230,16 @@ export function normalizeAgentEvent(raw) {
   const timestamp = Number.isFinite(ts) && ts > 0 ? ts : Date.now();
   const targetAgentIdRaw = input.targetAgentId ?? input.targetConversationId ?? '';
   const targetAgentId = String(targetAgentIdRaw).trim() || null;
-  const visitType = input.visitType === 'chat' ? 'chat' : (input.visitType === 'fetch' ? 'fetch' : '');
+  const visitType = (
+    input.visitType === 'chat'
+    || input.visitType === 'fetch'
+    || input.visitType === 'deliver'
+  ) ? input.visitType : '';
   const targetLabel = String(input.targetLabel || '').trim();
+  const swarmRole = input.swarmRole === 'coordinator'
+    ? 'coordinator'
+    : (input.swarmRole === 'worker' ? 'worker' : null);
+  const targetRole = String(input.targetRole || '').trim() || null;
 
   return {
     agentId,
@@ -241,5 +257,7 @@ export function normalizeAgentEvent(raw) {
     targetAgentId,
     visitType,
     targetLabel,
+    swarmRole,
+    targetRole,
   };
 }

@@ -2,7 +2,7 @@
  * Cross-Desk Visit & 5x2 Corridor Relay Engine.
  *
  * Lifecycle:
- *   leaving_home -> (relay_out over empty keys) -> visiting (fetch/chat) -> (relay_back) -> returning_home
+ *   leaving_home -> (relay_out over empty keys) -> visiting (fetch/chat/deliver) -> (relay_back) -> returning_home
  */
 import { DESKS_PER_PAGE } from './protocol.mjs';
 
@@ -10,6 +10,7 @@ export const DEFAULT_VISIT_LEAVE_MS = 750;
 export const DEFAULT_VISIT_RELAY_MS = 550;
 export const DEFAULT_VISIT_HOLD_MS = 2800;
 export const DEFAULT_VISIT_RETURN_MS = 750;
+export const DEFAULT_BOARD_READ_COOLDOWN_MS = 15000;
 
 const COLS = 5;
 
@@ -115,8 +116,17 @@ export function createVisitEngine(options = {}) {
   const returnMs = Number.isFinite(Number(options.returnMs)) ? Math.max(0, Number(options.returnMs)) : DEFAULT_VISIT_RETURN_MS;
 
   const activeBySource = new Map();
+  const pendingBySource = new Map();
+  const lastBoardReadVisitByAgent = new Map();
+  let lastBoardPoster = null;
   let visitSeq = 0;
   let lastOverlaySig = '';
+
+  function normalizeVisitType(raw) {
+    if (raw === 'deliver') return 'deliver';
+    if (raw === 'chat') return 'chat';
+    return 'fetch';
+  }
 
   function buildOccupiedSet(desks) {
     const set = new Set();
@@ -134,31 +144,20 @@ export function createVisitEngine(options = {}) {
     return set;
   }
 
-  function startVisit(ev, desks = [], now = Date.now(), agents = []) {
-    if (!ev || !ev.agentId) return null;
-    const sourceDesk = desks.find((d) => d && d.occupied && d.agentId === ev.agentId);
-    if (!sourceDesk) return null;
-    if (sourceDesk.status === 'approval' || sourceDesk.status === 'error') return null;
-    const tPhase = sourceDesk.transition?.phase;
-    if (tPhase === 'incoming' || tPhase === 'entering' || tPhase === 'leaving') return null;
-
-    const existing = activeBySource.get(ev.agentId);
-    const desiredTargetId = ev.targetAgentId || null;
-    if (existing) {
-      if (existing.targetAgentId === desiredTargetId && (existing.phase === 'visiting' || existing.phase === 'relay_out' || existing.phase === 'leaving_home')) {
-        if (existing.phase === 'visiting') {
-          existing.phaseStartAt = now;
-          existing.progress = 0;
-        }
-        existing.holdMs = Math.max(existing.holdMs, holdMs);
-        return { ...existing };
+  function isTargetDeskBusy(targetSlot) {
+    for (const v of activeBySource.values()) {
+      if (v.isArchive || v.targetSlot !== targetSlot) continue;
+      if (v.phase === 'leaving_home' || v.phase === 'relay_out' || v.phase === 'visiting') {
+        return true;
       }
-      // Different visit requested while returning or mid-visit -> replace cleanly
-      activeBySource.delete(ev.agentId);
     }
+    return false;
+  }
 
+  function resolveTargetDesk(desks, sourceDesk, ev, agents = []) {
     const sourceSlot = sourceDesk.slotIndex;
-    let targetDesk = null;
+    const desiredTargetId = ev.targetAgentId || null;
+    const targetRole = String(ev.targetRole || '').trim().toLowerCase();
 
     if (desiredTargetId === '__next_subagent__') {
       const childIds = new Set(
@@ -166,18 +165,57 @@ export function createVisitEngine(options = {}) {
           .filter((a) => a && a.parentId === ev.agentId)
           .map((a) => a.agentId)
       );
-      targetDesk = desks.find(
+      return desks.find(
         (d) =>
           d &&
           d.occupied &&
           d.slotIndex !== sourceSlot &&
           (childIds.has(d.agentId) || (d.kind === 'subagent' && d.agentId !== ev.agentId))
       ) || null;
-    } else if (desiredTargetId) {
-      targetDesk = desks.find(
-        (d) => d && d.occupied && d.agentId === desiredTargetId && d.slotIndex !== sourceSlot
-      ) || null;
     }
+
+    if (desiredTargetId) {
+      const byId = desks.find(
+        (d) => d && d.occupied && d.agentId === desiredTargetId && d.slotIndex !== sourceSlot
+      );
+      if (byId) return byId;
+    }
+
+    if (targetRole === 'coordinator') {
+      const bySwarmLead = desks.find(
+        (d) => d && d.occupied && d.slotIndex !== sourceSlot && d.swarmRole === 'coordinator'
+      );
+      if (bySwarmLead) return bySwarmLead;
+
+      const srcAgent = (Array.isArray(agents) ? agents : []).find((a) => a && a.agentId === ev.agentId);
+      const parentId = srcAgent?.parentId || sourceDesk.parentId || null;
+      if (parentId) {
+        const byParent = desks.find(
+          (d) => d && d.occupied && d.agentId === parentId && d.slotIndex !== sourceSlot
+        );
+        if (byParent) return byParent;
+      }
+    } else if (targetRole) {
+      const byRole = desks.find(
+        (d) =>
+          d &&
+          d.occupied &&
+          d.slotIndex !== sourceSlot &&
+          (
+            (d.role && String(d.role).trim().toLowerCase() === targetRole)
+            || (d.displayName && String(d.displayName).trim().toLowerCase() === targetRole)
+          )
+      );
+      if (byRole) return byRole;
+    }
+
+    return null;
+  }
+
+  function launchResolvedVisit(ev, sourceDesk, targetDesk, desks, now) {
+    const sourceSlot = sourceDesk.slotIndex;
+    const desiredTargetId = ev.targetAgentId || null;
+    const visitType = normalizeVisitType(ev.visitType);
 
     let targetSlot = null;
     let isArchive = false;
@@ -193,7 +231,7 @@ export function createVisitEngine(options = {}) {
       isArchive = true;
       const fallbackTag = desiredTargetId && desiredTargetId !== '__next_subagent__'
         ? `DOC-${String(desiredTargetId).slice(0, 4).toUpperCase()}`
-        : 'ARCHIVE';
+        : (ev.targetRole ? String(ev.targetRole).slice(0, 8).toUpperCase() : 'ARCHIVE');
       targetLabel = ev.targetLabel || fallbackTag;
     }
 
@@ -208,11 +246,12 @@ export function createVisitEngine(options = {}) {
       sourceSlot,
       sourceAvatarId: sourceDesk.avatarId ?? (sourceSlot % 4),
       sourceName: sourceDesk.displayName || sourceDesk.role || 'AGENT',
-      targetAgentId: desiredTargetId,
+      targetAgentId: targetDesk?.agentId || desiredTargetId,
+      targetRole: ev.targetRole || null,
       targetSlot,
       isArchive,
       targetLabel,
-      visitType: ev.visitType === 'chat' ? 'chat' : 'fetch',
+      visitType,
       relaySlots,
       exitFacingRight,
       phase: leaveMs > 0 ? 'leaving_home' : (relaySlots.length > 0 ? 'relay_out' : 'visiting'),
@@ -226,8 +265,100 @@ export function createVisitEngine(options = {}) {
     return { ...visit };
   }
 
+  function startVisit(ev, desks = [], now = Date.now(), agents = []) {
+    if (!ev || !ev.agentId) return null;
+    const sourceDesk = desks.find((d) => d && d.occupied && d.agentId === ev.agentId);
+    if (!sourceDesk) return null;
+    if (sourceDesk.status === 'approval' || sourceDesk.status === 'error') return null;
+    const tPhase = sourceDesk.transition?.phase;
+    if (tPhase === 'incoming' || tPhase === 'entering' || tPhase === 'leaving') return null;
+
+    const targetDesk = resolveTargetDesk(desks, sourceDesk, ev, agents);
+    const desiredTargetId = targetDesk?.agentId || ev.targetAgentId || null;
+    const visitType = normalizeVisitType(ev.visitType);
+
+    const existing = activeBySource.get(ev.agentId);
+    if (existing) {
+      const sameTarget = (targetDesk && existing.targetSlot === targetDesk.slotIndex)
+        || (!targetDesk && existing.targetAgentId === desiredTargetId);
+      if (
+        sameTarget &&
+        (existing.phase === 'visiting' || existing.phase === 'relay_out' || existing.phase === 'leaving_home')
+      ) {
+        if (existing.phase === 'visiting') {
+          existing.phaseStartAt = now;
+          existing.progress = 0;
+        }
+        existing.holdMs = Math.max(existing.holdMs, holdMs);
+        return { ...existing };
+      }
+      // Different visit requested while returning or mid-visit -> replace cleanly
+      activeBySource.delete(ev.agentId);
+    }
+
+    if (targetDesk && isTargetDeskBusy(targetDesk.slotIndex)) {
+      const existingQueued = pendingBySource.get(ev.agentId);
+      if (existingQueued && existingQueued.targetSlot === targetDesk.slotIndex) {
+        return { ...existingQueued, queued: true };
+      }
+      const queued = {
+        ev: { ...ev, targetAgentId: targetDesk.agentId, visitType },
+        sourceAgentId: ev.agentId,
+        targetSlot: targetDesk.slotIndex,
+        targetLabel: targetDesk.displayName || ev.targetLabel || `DESK ${targetDesk.slotIndex + 1}`,
+        visitType,
+        queuedAt: now,
+      };
+      pendingBySource.set(ev.agentId, queued);
+      return { ...queued, queued: true };
+    }
+
+    pendingBySource.delete(ev.agentId);
+    return launchResolvedVisit(ev, sourceDesk, targetDesk, desks, now);
+  }
+
+  function recordBoardPost(ev, agents = []) {
+    if (!ev || !ev.agentId) return null;
+    const matched = (Array.isArray(agents) ? agents : []).find((a) => a && a.agentId === ev.agentId);
+    lastBoardPoster = {
+      agentId: ev.agentId,
+      role: ev.role || matched?.role || '',
+      displayName: ev.displayName || matched?.displayName || ev.role || '',
+      timestamp: ev.timestamp || Date.now(),
+    };
+    return { ...lastBoardPoster };
+  }
+
+  function tryBoardReadVisit(ev, desks = [], now = Date.now(), agents = [], cooldownMs = DEFAULT_BOARD_READ_COOLDOWN_MS) {
+    if (!ev || !ev.agentId) return { triggered: false, reason: 'missing_agent' };
+    const lastAt = lastBoardReadVisitByAgent.get(ev.agentId) || 0;
+    if (lastAt > 0 && now - lastAt < cooldownMs) {
+      return { triggered: false, reason: 'cooldown' };
+    }
+    if (!lastBoardPoster || !lastBoardPoster.agentId || lastBoardPoster.agentId === ev.agentId) {
+      return { triggered: false, reason: 'no_poster' };
+    }
+    const posterDesk = desks.find((d) => d && d.occupied && d.agentId === lastBoardPoster.agentId);
+    if (!posterDesk) {
+      return { triggered: false, reason: 'poster_absent' };
+    }
+    const visit = startVisit({
+      ...ev,
+      visitType: 'fetch',
+      targetAgentId: posterDesk.agentId,
+      targetLabel: posterDesk.displayName || lastBoardPoster.displayName || 'BOARD',
+      reason: 'board_read',
+    }, desks, now, agents);
+    if (!visit) {
+      return { triggered: false, reason: 'visit_skipped' };
+    }
+    lastBoardReadVisitByAgent.set(ev.agentId, now);
+    return { triggered: true, visit };
+  }
+
   function endVisit(sourceAgentId) {
     if (!sourceAgentId) return false;
+    pendingBySource.delete(sourceAgentId);
     const v = activeBySource.get(sourceAgentId);
     if (!v) return false;
     if (v.phase === 'visiting' || v.phase === 'relay_out' || v.phase === 'leaving_home') {
@@ -240,10 +371,13 @@ export function createVisitEngine(options = {}) {
 
   function clear() {
     activeBySource.clear();
+    pendingBySource.clear();
+    lastBoardReadVisitByAgent.clear();
+    lastBoardPoster = null;
     lastOverlaySig = '';
   }
 
-  function sync(desks = [], now = Date.now()) {
+  function sync(desks = [], now = Date.now(), agents = []) {
     const deskOverlays = Array.from({ length: desks.length }, () => null);
     const activeVisits = [];
 
@@ -328,7 +462,7 @@ export function createVisitEngine(options = {}) {
           targetLabel: v.targetLabel,
           visitType: v.visitType,
           isArchive: v.isArchive,
-          carryingDoc: false,
+          carryingDoc: v.visitType === 'deliver',
         };
         if (v.isArchive && !deskOverlays[v.targetSlot]) {
           deskOverlays[v.targetSlot] = {
@@ -360,7 +494,7 @@ export function createVisitEngine(options = {}) {
           visitorAvatarId: v.sourceAvatarId,
           targetSlot: v.targetSlot,
           visitType: v.visitType,
-          carryingDoc: false,
+          carryingDoc: v.visitType === 'deliver',
         };
         if (v.isArchive && !deskOverlays[v.targetSlot]) {
           deskOverlays[v.targetSlot] = {
@@ -446,25 +580,99 @@ export function createVisitEngine(options = {}) {
       });
     }
 
-    const sig = activeVisits
-      .map((a) => `${a.id}:${a.phase}:${Math.floor(a.progress * 16)}:${a.targetSlot}`)
-      .join('|');
+    // Drain FIFO queue for visits whose target desk just freed up
+    const queuedList = [];
+    for (const [sourceId, q] of pendingBySource.entries()) {
+      const srcDesk = desks.find((d) => d && d.occupied && d.agentId === sourceId);
+      if (
+        !srcDesk ||
+        srcDesk.status === 'approval' ||
+        srcDesk.status === 'error' ||
+        srcDesk.transition?.phase === 'leaving'
+      ) {
+        pendingBySource.delete(sourceId);
+        continue;
+      }
+      if (activeBySource.has(sourceId)) continue;
+
+      const targetDesk = resolveTargetDesk(desks, srcDesk, q.ev, agents);
+      const occupiedSlot = targetDesk ? targetDesk.slotIndex : null;
+      if (targetDesk && !isTargetDeskBusy(occupiedSlot)) {
+        pendingBySource.delete(sourceId);
+        const started = launchResolvedVisit(q.ev, srcDesk, targetDesk, desks, now);
+        if (started) {
+          deskOverlays[started.sourceSlot] = {
+            role: 'source_leave',
+            progress: started.progress,
+            facingRight: started.exitFacingRight,
+            visitorAvatarId: started.sourceAvatarId,
+            targetSlot: started.targetSlot,
+            targetLabel: started.targetLabel,
+            visitType: started.visitType,
+            isArchive: started.isArchive,
+            carryingDoc: started.visitType === 'deliver',
+          };
+          activeVisits.push({
+            id: started.id,
+            sourceSlot: started.sourceSlot,
+            sourceName: started.sourceName,
+            targetSlot: started.targetSlot,
+            targetLabel: started.targetLabel,
+            isArchive: started.isArchive,
+            visitType: started.visitType,
+            phase: started.phase,
+            progress: 0,
+            relaySlots: [...started.relaySlots],
+          });
+          continue;
+        }
+      } else if (!targetDesk && q.ev.targetAgentId) {
+        // Target left before handoff -> drop queue cleanly
+        pendingBySource.delete(sourceId);
+        continue;
+      }
+
+      if (!deskOverlays[srcDesk.slotIndex]) {
+        deskOverlays[srcDesk.slotIndex] = {
+          role: 'source_queued',
+          targetSlot: occupiedSlot ?? q.targetSlot,
+          targetLabel: targetDesk?.displayName || q.targetLabel,
+          visitType: q.visitType,
+        };
+      }
+      queuedList.push({
+        sourceAgentId: sourceId,
+        sourceSlot: srcDesk.slotIndex,
+        targetSlot: occupiedSlot ?? q.targetSlot,
+        targetLabel: targetDesk?.displayName || q.targetLabel,
+        visitType: q.visitType,
+      });
+    }
+
+    const sig = [
+      ...activeVisits.map((a) => `${a.id}:${a.phase}:${Math.floor(a.progress * 16)}:${a.targetSlot}`),
+      ...queuedList.map((q) => `q:${q.sourceSlot}:${q.targetSlot}:${q.visitType}`),
+    ].join('|');
     const changed = sig !== lastOverlaySig;
     lastOverlaySig = sig;
 
     return {
       changed,
-      hasActiveVisits: activeVisits.length > 0,
+      hasActiveVisits: activeVisits.length > 0 || queuedList.length > 0,
       deskOverlays,
       activeVisits,
+      queuedVisits: queuedList,
     };
   }
 
   return {
     startVisit,
     endVisit,
+    recordBoardPost,
+    tryBoardReadVisit,
     clear,
     sync,
     getActiveCount: () => activeBySource.size,
+    getQueuedCount: () => pendingBySource.size,
   };
 }

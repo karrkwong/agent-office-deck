@@ -1013,7 +1013,7 @@ export function composeDeskPng(baseRgba, norm, theme, frame, options = {}) {
     lightT = 1 - tProg;
   }
 
-  if (voRole && emptyRgba && (voRole !== 'target_visit' || vo.isArchive)) {
+  if (voRole && voRole !== 'source_queued' && emptyRgba && (voRole !== 'target_visit' || vo.isArchive)) {
     copyShiftedRgba(rgba, emptyRgba, w, h, 0);
     if (voRole === 'source_leave') {
       const dir = vo.facingRight ? 1 : -1;
@@ -1028,6 +1028,7 @@ export function composeDeskPng(baseRgba, norm, theme, frame, options = {}) {
       const walkStep = Math.floor(walkT * 8);
       blitEmployeeCutout(rgba, baseRgba, emptyRgba, w, h, cutoutDx, cutoutDy, cutoutAlpha);
       drawDeskWalkingEmployee(rgba, w, h, cx, feetY, vo.visitorAvatarId, vo.facingRight, walkStep, walkAlpha, {
+        carryingDoc: vo.carryingDoc,
         gestureFrame: frame,
       });
     } else if (voRole === 'source_return') {
@@ -1085,7 +1086,7 @@ export function composeDeskPng(baseRgba, norm, theme, frame, options = {}) {
 
   // Animated typing hands & live monitor code during steady working state,
   // or playful waiting activities during done interval
-  if (tPhase === 'seated' && (!voRole || (voRole === 'target_visit' && !vo.isArchive))) {
+  if (tPhase === 'seated' && (!voRole || voRole === 'source_queued' || (voRole === 'target_visit' && !vo.isArchive))) {
     if (norm.status === 'working') {
       animateWorkingHandsAndScreen(rgba, baseRgba, emptyRgba, w, h, frame, norm.avatarId);
     } else if (norm.status === 'done') {
@@ -1125,6 +1126,9 @@ export function composeDeskPng(baseRgba, norm, theme, frame, options = {}) {
       carryingDoc: vo.carryingDoc,
       gestureFrame: frame,
     });
+  } else if (voRole === 'source_queued') {
+    // Worker finished report and holds folder on desk waiting for coordinator desk to clear
+    drawPixelDocumentFolder(rgba, w, h, 108, 114, frame, frame % 2 === 0 ? 1.0 : 0.85);
   } else if (voRole === 'archive_standby') {
     addRadialLight(rgba, w, h, 84, 74, 26, 24, '#fbbf24', frame % 2 === 0 ? 0.32 : 0.18);
     drawPixelDocumentFolder(rgba, w, h, 90, 92, frame);
@@ -1133,6 +1137,7 @@ export function composeDeskPng(baseRgba, norm, theme, frame, options = {}) {
       addRadialLight(rgba, w, h, 84, 74, 28, 26, '#fbbf24', frame % 2 === 0 ? 0.34 : 0.20);
     }
     const edgeX = vo.enterFromLeft ? -16 : 216;
+    const isDeliver = vo.visitType === 'deliver';
     if (voProg < 0.24) {
       const walkInT = voProg / 0.24;
       const cx = Math.round(edgeX + (158 - edgeX) * walkInT);
@@ -1140,34 +1145,59 @@ export function composeDeskPng(baseRgba, norm, theme, frame, options = {}) {
         drawPixelDocumentFolder(rgba, w, h, 90, 92, frame);
       }
       drawDeskWalkingEmployee(rgba, w, h, cx, 152, vo.visitorAvatarId, vo.enterFromLeft, Math.floor(walkInT * 8), 1, {
+        carryingDoc: isDeliver,
         gestureFrame: frame,
       });
     } else if (voProg <= 0.76) {
       const actT = (voProg - 0.24) / 0.52;
-      const handedOver = vo.visitType === 'fetch' && actT > 0.65;
-      if (vo.visitType === 'fetch' && !handedOver) {
-        const fT = Math.min(1, actT / 0.65);
-        const fx = Math.round(90 + (142 - 90) * fT);
-        const fy = Math.round(92 + (116 - 92) * fT - Math.sin(fT * Math.PI) * 18);
-        drawPixelDocumentFolder(rgba, w, h, fx, fy, frame);
-      }
-      drawDeskWalkingEmployee(rgba, w, h, 158, 150, vo.visitorAvatarId, false, 0, 1, {
-        standing: true,
-        carryingDoc: handedOver,
-        gestureFrame: frame,
-      });
-      if (vo.visitType === 'chat') {
-        if (frame < 4) {
-          drawRoundedRect(rgba, w, h, 76, 24, 38, 18, 5, '#f8fafc', 240, '#38bdf8', 2);
-          drawBitmapText(rgba, w, h, frame % 2 === 0 ? '...' : 'OK', 95, 29, 1, '#0284c7', 'center');
-        } else {
-          drawRoundedRect(rgba, w, h, 134, 46, 38, 18, 5, '#f8fafc', 240, '#a855f7', 2);
-          drawBitmapText(rgba, w, h, frame % 2 === 0 ? '!?' : 'HI', 153, 51, 1, '#9333ea', 'center');
+      if (isDeliver) {
+        const visitorHolding = actT <= 0.35;
+        if (!visitorHolding && actT <= 0.78) {
+          const fT = Math.min(1, (actT - 0.35) / 0.43);
+          const fx = Math.round(142 + (90 - 142) * fT);
+          const fy = Math.round(116 + (92 - 116) * fT - Math.sin(fT * Math.PI) * 18);
+          drawPixelDocumentFolder(rgba, w, h, fx, fy, frame);
+        } else if (actT > 0.78) {
+          drawPixelDocumentFolder(rgba, w, h, 90, 92, frame);
+        }
+        drawDeskWalkingEmployee(rgba, w, h, 158, 150, vo.visitorAvatarId, false, 0, 1, {
+          standing: true,
+          carryingDoc: visitorHolding,
+          gestureFrame: frame,
+        });
+        if (actT > 0.35) {
+          drawRoundedRect(rgba, w, h, 76, 32, 38, 18, 5, '#ecfdf5', 240, '#10b981', 2);
+          drawBitmapText(rgba, w, h, frame % 4 < 2 ? 'THX' : 'OK', 95, 37, 1, '#047857', 'center');
+        }
+      } else {
+        const handedOver = vo.visitType === 'fetch' && actT > 0.65;
+        if (vo.visitType === 'fetch' && !handedOver) {
+          const fT = Math.min(1, actT / 0.65);
+          const fx = Math.round(90 + (142 - 90) * fT);
+          const fy = Math.round(92 + (116 - 92) * fT - Math.sin(fT * Math.PI) * 18);
+          drawPixelDocumentFolder(rgba, w, h, fx, fy, frame);
+        }
+        drawDeskWalkingEmployee(rgba, w, h, 158, 150, vo.visitorAvatarId, false, 0, 1, {
+          standing: true,
+          carryingDoc: handedOver,
+          gestureFrame: frame,
+        });
+        if (vo.visitType === 'chat') {
+          if (frame < 4) {
+            drawRoundedRect(rgba, w, h, 76, 24, 38, 18, 5, '#f8fafc', 240, '#38bdf8', 2);
+            drawBitmapText(rgba, w, h, frame % 2 === 0 ? '...' : 'OK', 95, 29, 1, '#0284c7', 'center');
+          } else {
+            drawRoundedRect(rgba, w, h, 134, 46, 38, 18, 5, '#f8fafc', 240, '#a855f7', 2);
+            drawBitmapText(rgba, w, h, frame % 2 === 0 ? '!?' : 'HI', 153, 51, 1, '#9333ea', 'center');
+          }
         }
       }
     } else {
       const walkOutT = (voProg - 0.76) / 0.24;
       const cx = Math.round(158 + (edgeX - 158) * walkOutT);
+      if (isDeliver) {
+        drawPixelDocumentFolder(rgba, w, h, 90, 92, frame);
+      }
       drawDeskWalkingEmployee(rgba, w, h, cx, 152, vo.visitorAvatarId, !vo.enterFromLeft, Math.floor(walkOutT * 8), 1, {
         carryingDoc: vo.visitType === 'fetch',
         gestureFrame: frame,
@@ -1219,11 +1249,16 @@ export function composeDeskPng(baseRgba, norm, theme, frame, options = {}) {
   if (voRole === 'relay_walk') {
     borderColor = vo.carryingDoc ? '#fbbf24' : WORKING_LED_RAMP[frame];
     borderWidth = 3;
+  } else if (voRole === 'source_queued') {
+    borderColor = frame % 4 < 2 ? '#fbbf24' : '#f59e0b';
+    borderWidth = 3.5;
   } else if (voRole === 'archive_standby' || (voRole === 'target_visit' && vo.isArchive)) {
     borderColor = frame % 4 < 2 ? '#f59e0b' : '#38bdf8';
     borderWidth = 3.5;
   } else if (voRole === 'target_visit' && !vo.isArchive) {
-    borderColor = vo.visitType === 'chat' ? '#a855f7' : '#fbbf24';
+    borderColor = vo.visitType === 'chat'
+      ? '#a855f7'
+      : (vo.visitType === 'deliver' ? (frame % 4 < 2 ? '#10b981' : '#fbbf24') : '#fbbf24');
     borderWidth = 3.5;
   } else if (tPhase === 'incoming') {
     borderColor = WORKING_LED_RAMP[frame];
@@ -1253,6 +1288,16 @@ export function composeDeskPng(baseRgba, norm, theme, frame, options = {}) {
     let badgeFg = '#e0f2fe';
     if (voRole === 'source_leave') {
       badgeText = `>D${vo.targetSlot + 1}`;
+      if (vo.visitType === 'deliver') {
+        badgeBg = '#78350f';
+        badgeBorder = '#fbbf24';
+        badgeFg = '#fef08a';
+      }
+    } else if (voRole === 'source_queued') {
+      badgeText = 'SEND';
+      badgeBg = '#78350f';
+      badgeBorder = '#fbbf24';
+      badgeFg = '#fef08a';
     } else if (voRole === 'source_away') {
       badgeText = `AT D${vo.targetSlot + 1}`;
     } else if (voRole === 'source_return') {
@@ -1272,6 +1317,11 @@ export function composeDeskPng(baseRgba, norm, theme, frame, options = {}) {
       badgeBg = '#78350f';
       badgeBorder = '#fbbf24';
       badgeFg = '#fef08a';
+    } else if (voRole === 'target_visit' && vo.visitType === 'deliver') {
+      badgeText = 'SYNC';
+      badgeBg = '#065f46';
+      badgeBorder = '#34d399';
+      badgeFg = '#d1fae5';
     } else if (voRole === 'target_visit' && vo.visitType === 'chat') {
       badgeText = 'CHAT';
       badgeBg = '#581c87';
@@ -1297,19 +1347,27 @@ export function composeDeskPng(baseRgba, norm, theme, frame, options = {}) {
     drawBitmapText(rgba, w, h, 'PIN', 29, 11, 2, '#94a3b8', 'center');
   }
 
-  // Top-right source badge (AGY / CC / CDX / OCW / API)
+  // Bottom nameplate pill
+  const isArchiveView = voRole === 'archive_standby' || (voRole === 'target_visit' && vo.isArchive);
+
+  // Top-right source badge (AGY / CC / CDX / OCW / API) + optional Swarm LEAD crown badge
   if (tPhase !== 'leaving' && (norm.occupied || norm.pinned)) {
     const badge = getSourceBadge(norm.source);
+    let badgeRightEdge = w - 8;
     if (badge) {
       const bw = badge.label.length <= 2 ? 36 : 46;
       const bx = w - 8 - bw;
       drawRoundedRect(rgba, w, h, bx, 8, bw, 20, 4, badge.bg, 245, badge.border, 1.5);
       drawBitmapText(rgba, w, h, badge.label, bx + bw / 2, 11, 2, badge.fg, 'center');
+      badgeRightEdge = bx - 4;
+    }
+    if (norm.occupied && norm.swarmRole === 'coordinator' && !isArchiveView) {
+      const lw = 52;
+      const lx = Math.max(8, badgeRightEdge - lw);
+      drawRoundedRect(rgba, w, h, lx, 8, lw, 20, 4, '#78350f', 245, '#fbbf24', 1.5);
+      drawBitmapText(rgba, w, h, 'LEAD', lx + lw / 2, 11, 2, '#fef08a', 'center');
     }
   }
-
-  // Bottom nameplate pill
-  const isArchiveView = voRole === 'archive_standby' || (voRole === 'target_visit' && vo.isArchive);
   const showActiveInfo = isArchiveView || (tPhase !== 'leaving' && (norm.occupied || norm.pinned));
   const isEmpty = !showActiveInfo;
   const fallbackName = isEmpty ? `DESK ${norm.slotIndex + 1}` : (norm.role || `AGENT ${norm.slotIndex + 1}`);

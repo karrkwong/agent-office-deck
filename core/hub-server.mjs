@@ -265,7 +265,7 @@ export function createOfficeHub(options = {}) {
       ...d,
       transition: deskTransitions[idx] || null,
     }));
-    const visitRes = visitEngine.sync(desksWithTransition, now);
+    const visitRes = visitEngine.sync(desksWithTransition, now, agents);
     const desks = desksWithTransition.map((d, idx) => ({
       ...d,
       visitOverlay: visitRes.deskOverlays[idx] || null,
@@ -275,6 +275,7 @@ export function createOfficeHub(options = {}) {
       desks,
       lounge: loungeState,
       visits: visitRes.activeVisits,
+      queuedVisits: visitRes.queuedVisits || [],
     };
   }
 
@@ -286,7 +287,7 @@ export function createOfficeHub(options = {}) {
       ...d,
       transition: deskTransitions[idx] || null,
     }));
-    const visitRes = visitEngine.sync(desksWithTransition, now);
+    const visitRes = visitEngine.sync(desksWithTransition, now, agents);
     return {
       changed: changed || visitRes.changed,
       hasTransitioning: Boolean(
@@ -315,17 +316,22 @@ export function createOfficeHub(options = {}) {
     }
   }
 
+  function buildDesksWithTransition(now) {
+    const agents = stateEngine.getAgents();
+    const baseSnap = seatManager.buildSnapshot(agents, now);
+    const { deskTransitions } = loungeEngine.sync(baseSnap.desks, now);
+    const desks = baseSnap.desks.map((d, idx) => ({
+      ...d,
+      transition: deskTransitions[idx] || null,
+    }));
+    return { agents, desks };
+  }
+
   function ingestEvent(rawEvent) {
     const ev = normalizeAgentEvent(rawEvent);
     if (ev.event === 'visit_start') {
-      const agents = stateEngine.getAgents();
-      const baseSnap = seatManager.buildSnapshot(agents, ev.timestamp);
-      const { deskTransitions } = loungeEngine.sync(baseSnap.desks, ev.timestamp);
-      const desksWithTransition = baseSnap.desks.map((d, idx) => ({
-        ...d,
-        transition: deskTransitions[idx] || null,
-      }));
-      const started = visitEngine.startVisit(ev, desksWithTransition, ev.timestamp, agents);
+      const { agents, desks } = buildDesksWithTransition(ev.timestamp);
+      const started = visitEngine.startVisit(ev, desks, ev.timestamp, agents);
       if (started) emitUpdate();
       return started;
     }
@@ -333,6 +339,15 @@ export function createOfficeHub(options = {}) {
       const ended = visitEngine.endVisit(ev.agentId);
       if (ended) emitUpdate();
       return ended;
+    }
+    if (ev.event === 'board_post') {
+      return visitEngine.recordBoardPost(ev, stateEngine.getAgents());
+    }
+    if (ev.event === 'board_read') {
+      const { agents, desks } = buildDesksWithTransition(ev.timestamp);
+      const res = visitEngine.tryBoardReadVisit(ev, desks, ev.timestamp, agents);
+      if (res.triggered) emitUpdate();
+      return res;
     }
     const agent = stateEngine.ingestEvent(rawEvent);
     emitUpdate();
@@ -733,6 +748,90 @@ export function createOfficeHub(options = {}) {
           now,
           agents
         );
+        break;
+      }
+
+      case 'swarm': {
+        visitEngine.clear();
+        stateEngine.clearAll();
+        seatManager.setPage(0);
+        seatManager.setFilter('all');
+        const swarmEvents = [
+          {
+            agentId: 'sim-swarm-lead',
+            source: 'antigravity',
+            kind: 'main',
+            role: 'Coordinator',
+            displayName: 'Lead',
+            swarmRole: 'coordinator',
+            event: 'tool_start',
+            toolName: 'swarm',
+            approvalHint: 'none',
+            appName: 'Antigravity',
+            timestamp: now - 5000,
+          },
+          {
+            agentId: 'sim-swarm-w1',
+            source: 'antigravity',
+            kind: 'subagent',
+            parentId: 'sim-swarm-lead',
+            role: 'worker-1',
+            displayName: 'worker-1',
+            swarmRole: 'worker',
+            event: 'swarm_wait',
+            appName: 'Antigravity',
+            timestamp: now - 4600,
+          },
+          {
+            agentId: 'sim-swarm-w2',
+            source: 'antigravity',
+            kind: 'subagent',
+            parentId: 'sim-swarm-lead',
+            role: 'worker-2',
+            displayName: 'worker-2',
+            swarmRole: 'worker',
+            event: 'swarm_wait',
+            appName: 'Antigravity',
+            timestamp: now - 4400,
+          },
+          {
+            agentId: 'sim-swarm-w3',
+            source: 'antigravity',
+            kind: 'subagent',
+            parentId: 'sim-swarm-lead',
+            role: 'worker-3',
+            displayName: 'worker-3',
+            swarmRole: 'worker',
+            event: 'swarm_wait',
+            appName: 'Antigravity',
+            timestamp: now - 4200,
+          },
+        ];
+        for (const ev of swarmEvents) stateEngine.ingestEvent(ev, { skipPersist: true });
+        stateEngine.persistState({ skipIngest: true });
+        const agents = stateEngine.getAgents();
+        const baseSnap = seatManager.buildSnapshot(agents, now);
+        loungeEngine.sync(baseSnap.desks, now - 3500);
+        loungeEngine.sync(baseSnap.desks, now - 1600);
+        const { deskTransitions } = loungeEngine.sync(baseSnap.desks, now);
+        const desks = baseSnap.desks.map((d, idx) => ({
+          ...d,
+          transition: deskTransitions[idx] || null,
+        }));
+        for (const workerId of ['sim-swarm-w1', 'sim-swarm-w2', 'sim-swarm-w3']) {
+          visitEngine.startVisit(
+            {
+              agentId: workerId,
+              targetAgentId: 'sim-swarm-lead',
+              targetRole: 'coordinator',
+              visitType: 'deliver',
+              targetLabel: 'LEAD',
+            },
+            desks,
+            now,
+            agents
+          );
+        }
         break;
       }
 

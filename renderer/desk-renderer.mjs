@@ -71,7 +71,9 @@ function normalizeSlot(raw, frameIndex = 0) {
       visitorName: String(rawVo.visitorName || ''),
       targetSlot: Number.isInteger(rawVo.targetSlot) ? rawVo.targetSlot : 0,
       targetLabel: String(rawVo.targetLabel || ''),
-      visitType: rawVo.visitType === 'chat' ? 'chat' : 'fetch',
+      visitType: rawVo.visitType === 'deliver'
+        ? 'deliver'
+        : (rawVo.visitType === 'chat' ? 'chat' : 'fetch'),
       isArchive: Boolean(rawVo.isArchive),
       carryingDoc: Boolean(rawVo.carryingDoc),
     };
@@ -98,6 +100,8 @@ function normalizeSlot(raw, frameIndex = 0) {
     role: slot.role || '',
     status,
     toolBadge: slot.toolBadge || '',
+    swarmRole: slot.swarmRole === 'coordinator' ? 'coordinator' : (slot.swarmRole === 'worker' ? 'worker' : null),
+    swarmWaiting: Boolean(slot.swarmWaiting),
     avatarId,
     doneMode,
     transitionPhase: tPhase,
@@ -123,6 +127,8 @@ function buildCacheKey(norm, frame) {
     norm.role,
     norm.status,
     norm.toolBadge,
+    norm.swarmRole || '',
+    norm.swarmWaiting ? 1 : 0,
     norm.avatarId,
     norm.status === 'done' ? norm.doneMode : 0,
     norm.transitionPhase,

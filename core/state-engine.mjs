@@ -141,13 +141,39 @@ export class StateEngine {
         role: ev.role || ev.displayName || 'Subagent',
         displayName: ev.displayName || ev.role || 'Subagent',
         appName: ev.appName,
+        swarmRole: ev.swarmRole || null,
         timestamp: ev.timestamp,
       });
       if (!opts.skipPersist) this.persistState();
       return null;
     }
 
-    if (ev.event === 'visit_start' || ev.event === 'visit_end') {
+    if (
+      ev.event === 'visit_start'
+      || ev.event === 'visit_end'
+      || ev.event === 'board_post'
+      || ev.event === 'board_read'
+    ) {
+      return null;
+    }
+
+    if (ev.event === 'swarm_kill') {
+      let killed = false;
+      if (ev.targetAgentId) {
+        killed = this.agents.delete(ev.targetAgentId);
+      } else if (ev.targetRole) {
+        const needle = ev.targetRole.toLowerCase();
+        for (const [id, candidate] of this.agents.entries()) {
+          const roleMatch = candidate.role && candidate.role.toLowerCase() === needle;
+          const nameMatch = candidate.displayName && candidate.displayName.toLowerCase() === needle;
+          const parentOk = !ev.agentId || !candidate.parentId || candidate.parentId === ev.agentId;
+          if ((roleMatch || nameMatch) && parentOk) {
+            this.agents.delete(id);
+            killed = true;
+          }
+        }
+      }
+      if (killed && !opts.skipPersist) this.persistState();
       return null;
     }
 
@@ -168,6 +194,7 @@ export class StateEngine {
           ? ev.displayName
           : matchedPending?.displayName || role || ev.displayName;
       const appName = ev.appName || matchedPending?.appName || '';
+      const swarmRole = ev.swarmRole || matchedPending?.swarmRole || null;
 
       agent = {
         agentId: ev.agentId,
@@ -181,6 +208,8 @@ export class StateEngine {
         toolBadge: '',
         avatarId: hashAvatarId(role || ev.agentId),
         appName,
+        swarmRole,
+        swarmWaiting: false,
         startedAt: ev.timestamp,
         updatedAt: ev.timestamp,
         doneAt: null,
@@ -191,6 +220,11 @@ export class StateEngine {
     } else {
       if (ev.kind === 'subagent') agent.kind = 'subagent';
       if (ev.parentId && !agent.parentId) agent.parentId = ev.parentId;
+      if (ev.swarmRole) {
+        if (ev.swarmRole === 'coordinator' || !agent.swarmRole) {
+          agent.swarmRole = ev.swarmRole;
+        }
+      }
       if (ev.role && !agent.role) {
         agent.role = ev.role;
         agent.avatarId = hashAvatarId(ev.role || agent.agentId);
@@ -214,6 +248,7 @@ export class StateEngine {
         if (agent.status === 'done' || agent.status === 'error' || !agent.status) {
           agent.status = 'idle';
         }
+        agent.swarmWaiting = false;
         agent.doneAt = null;
         agent.reason = '';
         agent.pendingTool = null;
@@ -223,6 +258,7 @@ export class StateEngine {
 
       case 'turn_start':
         agent.status = 'working';
+        agent.swarmWaiting = false;
         agent.doneAt = null;
         agent.reason = '';
         agent.pendingTool = null;
@@ -233,6 +269,7 @@ export class StateEngine {
       case 'tool_start':
         agent.toolName = ev.toolName;
         agent.toolBadge = toolBadgeFor(ev.toolName);
+        agent.swarmWaiting = false;
         agent.doneAt = null;
         if (ev.approvalHint === 'immediate') {
           agent.status = 'approval';
@@ -251,6 +288,7 @@ export class StateEngine {
 
       case 'tool_end':
         agent.status = 'working';
+        agent.swarmWaiting = false;
         agent.pendingTool = null;
         agent.toolName = '';
         agent.toolBadge = '';
@@ -260,6 +298,7 @@ export class StateEngine {
 
       case 'approval_required':
         agent.status = 'approval';
+        agent.swarmWaiting = false;
         if (ev.toolName) {
           agent.toolName = ev.toolName;
           agent.toolBadge = toolBadgeFor(ev.toolName);
@@ -273,8 +312,20 @@ export class StateEngine {
         };
         break;
 
+      case 'swarm_wait':
+        agent.status = 'done';
+        agent.swarmWaiting = true;
+        if (!agent.swarmRole) agent.swarmRole = 'worker';
+        agent.doneAt = ev.timestamp;
+        agent.reason = ev.reason || 'swarm_wait';
+        agent.pendingTool = null;
+        agent.toolName = '';
+        agent.toolBadge = '';
+        break;
+
       case 'turn_done':
         agent.status = 'done';
+        agent.swarmWaiting = false;
         agent.doneAt = ev.timestamp;
         agent.reason = ev.reason || '';
         agent.pendingTool = null;
@@ -284,6 +335,7 @@ export class StateEngine {
 
       case 'turn_error':
         agent.status = 'error';
+        agent.swarmWaiting = false;
         agent.doneAt = null;
         agent.reason = ev.reason || 'error';
         agent.pendingTool = null;
@@ -361,7 +413,7 @@ export class StateEngine {
         changed = true;
       }
 
-      if (agent.status === 'done') {
+      if (agent.status === 'done' && !agent.swarmWaiting) {
         const doneAt = agent.doneAt || agent.updatedAt;
         if (now - doneAt >= doneAutoClearMs) {
           this.agents.delete(id);
@@ -452,6 +504,8 @@ export class StateEngine {
           toolBadge: conv.toolBadge || toolBadgeFor(conv.toolName || ''),
           avatarId: Number.isInteger(conv.avatarId) ? conv.avatarId : hashAvatarId(role || id),
           appName: String(conv.appName || ''),
+          swarmRole: conv.swarmRole === 'coordinator' ? 'coordinator' : (conv.swarmRole === 'worker' ? 'worker' : null),
+          swarmWaiting: Boolean(conv.swarmWaiting),
           startedAt: Number(conv.startedAt || convUpdated),
           updatedAt: convUpdated,
           doneAt: status === 'done' ? Number(conv.doneAt || convUpdated) : null,

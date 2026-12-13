@@ -4,6 +4,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
   extractSubagentSpecsFromArgs,
+  extractSwarmAddSpecsFromArgs,
   resolveSubagentByConversationId,
 } from './transcript-resolver.mjs';
 
@@ -40,6 +41,35 @@ export function extractOtherBrainConvId(args, selfConvId) {
     }
   }
   return null;
+}
+
+export function extractMentions(text) {
+  if (typeof text !== 'string' || !text) return [];
+  const matches = [];
+  const seen = new Set();
+  const re = /(?:^|[\s([{"'])@([a-z0-9][a-z0-9_-]{0,23})/gi;
+  let m;
+  while ((m = re.exec(text)) !== null) {
+    const raw = m[1];
+    const lower = raw.toLowerCase();
+    if (lower === 'all' || seen.has(lower)) continue;
+    seen.add(lower);
+    matches.push(lower);
+  }
+  return matches;
+}
+
+function parseToolArgs(args) {
+  if (!args) return null;
+  let obj = args;
+  if (typeof obj === 'string') {
+    try {
+      obj = JSON.parse(obj);
+    } catch {
+      return null;
+    }
+  }
+  return obj && typeof obj === 'object' ? obj : null;
 }
 
 export function extractSendMessageRecipient(args, selfConvId) {
@@ -111,8 +141,20 @@ export function writeFallbackState(events, stateFilePath = DEFAULT_STATE_FILE) {
 
   for (const evt of events) {
     state.pendingEvents.push(evt);
-    if (evt.event !== 'subagent_pending' && evt.event !== 'visit_start' && evt.event !== 'visit_end' && evt.agentId) {
-      const nextStatus = deriveFallbackStatus(evt);
+    if (evt.event === 'swarm_kill' && evt.targetAgentId) {
+      delete state.conversations[evt.targetAgentId];
+      continue;
+    }
+    if (
+      evt.event !== 'subagent_pending'
+      && evt.event !== 'visit_start'
+      && evt.event !== 'visit_end'
+      && evt.event !== 'board_post'
+      && evt.event !== 'board_read'
+      && evt.event !== 'swarm_kill'
+      && evt.agentId
+    ) {
+      const nextStatus = evt.event === 'swarm_wait' ? 'done' : deriveFallbackStatus(evt);
       if (nextStatus === 'idle') {
         delete state.conversations[evt.agentId];
       } else {
@@ -126,7 +168,11 @@ export function writeFallbackState(events, stateFilePath = DEFAULT_STATE_FILE) {
           role: evt.role || prev.role || '',
           displayName: evt.displayName || prev.displayName || '',
           status: nextStatus,
-          toolName: evt.event === 'tool_end' ? '' : (evt.toolName || prev.toolName || ''),
+          swarmRole: evt.swarmRole || prev.swarmRole || null,
+          swarmWaiting: evt.event === 'swarm_wait',
+          toolName: (evt.event === 'tool_end' || evt.event === 'swarm_wait')
+            ? ''
+            : (evt.toolName || prev.toolName || ''),
           appName: evt.appName || prev.appName || '',
           reason: evt.reason || '',
           updatedAt: evt.timestamp || now,
@@ -224,6 +270,8 @@ export function buildAntigravityEvents(payload, options = {}) {
   const parentId = subagentMeta?.parentConversationId || null;
   const role = subagentMeta?.role || subagentMeta?.typeName || '';
   const displayName = role || '';
+  const swarmRole = subagentMeta?.swarmRole
+    || (subagentMeta?.typeName === 'swarm_worker' ? 'worker' : null);
 
   const base = {
     agentId: convId,
@@ -233,6 +281,7 @@ export function buildAntigravityEvents(payload, options = {}) {
     role,
     displayName,
     appName: 'Antigravity',
+    ...(swarmRole ? { swarmRole } : {}),
     timestamp: now,
   };
 
@@ -313,6 +362,176 @@ export function buildAntigravityEvents(payload, options = {}) {
       return events;
     }
 
+    if (toolName === 'swarm') {
+      const args = parseToolArgs(input.toolCall?.args);
+      const action = String(args?.action ?? args?.Action ?? '').trim().toLowerCase();
+      const baseWithSwarm = {
+        ...base,
+        ...(kind === 'main' ? { swarmRole: 'coordinator' } : {}),
+      };
+
+      if (action === 'add') {
+        const specs = extractSwarmAddSpecsFromArgs(args);
+        const events = specs.map((spec) => ({
+          agentId: convId,
+          source: 'antigravity',
+          kind: 'subagent',
+          parentId: convId,
+          role: spec.role,
+          displayName: spec.role,
+          event: 'subagent_pending',
+          toolName: 'swarm',
+          approvalHint: 'none',
+          appName: 'Antigravity',
+          swarmRole: 'worker',
+          reason: 'swarm_add',
+          timestamp: now,
+        }));
+        if (specs.length > 0) {
+          events.push({
+            ...baseWithSwarm,
+            event: 'visit_start',
+            toolName: 'swarm',
+            approvalHint: 'none',
+            reason: 'swarm_add',
+            targetAgentId: '__next_subagent__',
+            visitType: 'chat',
+            targetLabel: specs[0].role,
+          });
+        }
+        events.push({
+          ...baseWithSwarm,
+          event: 'tool_start',
+          toolName: 'swarm',
+          approvalHint: 'none',
+          reason: 'swarm_add',
+        });
+        return events;
+      }
+
+      if (action === 'kill') {
+        const targetName = String(args?.name ?? args?.Name ?? '').trim();
+        const events = [];
+        if (targetName) {
+          events.push({
+            ...baseWithSwarm,
+            event: 'swarm_kill',
+            toolName: 'swarm',
+            approvalHint: 'none',
+            targetRole: targetName,
+            reason: 'swarm_kill',
+          });
+        }
+        events.push({
+          ...baseWithSwarm,
+          event: 'tool_start',
+          toolName: 'swarm',
+          approvalHint: 'none',
+          reason: 'swarm_kill',
+        });
+        return events;
+      }
+
+      return [{
+        ...baseWithSwarm,
+        event: 'tool_start',
+        toolName: 'swarm',
+        approvalHint: 'none',
+        reason: action ? `swarm_${action}` : '',
+      }];
+    }
+
+    if (toolName === 'post_message') {
+      const args = parseToolArgs(input.toolCall?.args);
+      const text = String(args?.text ?? args?.Text ?? '');
+      const mentions = extractMentions(text);
+      const primaryMention = mentions[0] || '';
+      const events = [{
+        ...base,
+        event: 'board_post',
+        toolName: 'post_message',
+        approvalHint: 'none',
+        reason: 'board_post',
+      }];
+
+      if (primaryMention === 'coordinator') {
+        events.push({
+          ...base,
+          event: 'visit_start',
+          toolName: 'post_message',
+          approvalHint: 'none',
+          reason: 'swarm_report',
+          targetAgentId: parentId || null,
+          targetRole: 'coordinator',
+          visitType: 'deliver',
+          targetLabel: 'LEAD',
+        });
+      } else if (primaryMention) {
+        events.push({
+          ...base,
+          event: 'visit_start',
+          toolName: 'post_message',
+          approvalHint: 'none',
+          reason: 'swarm_message',
+          targetAgentId: null,
+          targetRole: primaryMention,
+          visitType: 'deliver',
+          targetLabel: primaryMention.slice(0, 8),
+        });
+      } else if (kind === 'subagent' && parentId) {
+        events.push({
+          ...base,
+          event: 'visit_start',
+          toolName: 'post_message',
+          approvalHint: 'none',
+          reason: 'swarm_post',
+          targetAgentId: parentId,
+          targetRole: 'coordinator',
+          visitType: 'deliver',
+          targetLabel: 'LEAD',
+        });
+      }
+
+      events.push({
+        ...base,
+        event: 'tool_start',
+        toolName: 'post_message',
+        approvalHint: 'none',
+        reason: '',
+      });
+      return events;
+    }
+
+    if (toolName === 'read_board') {
+      return [
+        {
+          ...base,
+          event: 'board_read',
+          toolName: 'read_board',
+          approvalHint: 'none',
+          reason: 'board_read',
+        },
+        {
+          ...base,
+          event: 'tool_start',
+          toolName: 'read_board',
+          approvalHint: 'none',
+          reason: '',
+        },
+      ];
+    }
+
+    if (toolName === 'swarm_wait') {
+      return [{
+        ...base,
+        swarmRole: base.swarmRole || 'worker',
+        event: 'swarm_wait',
+        toolName: 'swarm_wait',
+        approvalHint: 'none',
+        reason: 'swarm_wait',
+      }];
+    }
+
     if (toolName === 'ask_question') {
       return [{
         ...base,
@@ -391,13 +610,27 @@ export function buildAntigravityEvents(payload, options = {}) {
       }];
     }
     if (input.fullyIdle !== false) {
-      return [{
+      const events = [];
+      if (kind === 'subagent' && parentId) {
+        events.push({
+          ...base,
+          event: 'visit_start',
+          toolName: '',
+          approvalHint: 'none',
+          reason: 'subagent_deliver',
+          targetAgentId: parentId,
+          visitType: 'deliver',
+          targetLabel: 'DONE',
+        });
+      }
+      events.push({
         ...base,
         event: 'turn_done',
         toolName: '',
         approvalHint: 'none',
         reason: term || 'NO_TOOL_CALL',
-      }];
+      });
+      return events;
     }
     return [{
       ...base,

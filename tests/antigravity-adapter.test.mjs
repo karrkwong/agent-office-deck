@@ -11,12 +11,14 @@ import {
   cleanArgValue,
   clearMemoryCache,
   extractSubagentSpecsFromArgs,
+  extractSwarmAddSpecsFromArgs,
   resolveSubagentByConversationId,
   scanTranscripts,
 } from '../adapters/antigravity/transcript-resolver.mjs';
 import {
   buildAntigravityEvents,
   deliverAgentEvents,
+  extractMentions,
   formatAntigravityStdout,
   processHookPayload,
 } from '../adapters/antigravity/hook.mjs';
@@ -575,4 +577,118 @@ test('antigravity hook detects cross-conversation reads and send_message while i
   assert.equal(msgEv[0].visitType, 'chat');
   assert.equal(msgEv[0].targetAgentId, otherId);
   assert.equal(msgEv[1].toolName, 'send_message');
+});
+
+test('antigravity Swarm adapter maps swarm(add/kill), post_message, read_board, swarm_wait, and subagent Stop deliver', () => {
+  const leadId = '11111111-1111-1111-1111-111111111111';
+  const workerId = '22222222-2222-2222-2222-222222222222';
+  const tmp = makeTempDir('agy-swarm-');
+
+  try {
+    // 1. Sharded swarm add args + transcript resolution
+    const specs = extractSwarmAddSpecsFromArgs({
+      action: 'add',
+      name: 'research',
+      tasks: ['core', 'tests'],
+    });
+    assert.deepEqual(
+      specs.map((s) => s.role),
+      ['research-1', 'research-2']
+    );
+    assert.equal(specs[0].swarmRole, 'worker');
+
+    const logsDir = path.join(tmp, leadId, '.system_generated', 'logs');
+    fs.mkdirSync(logsDir, { recursive: true });
+    const transcriptPath = path.join(logsDir, 'transcript.jsonl');
+    const cachePath = path.join(tmp, 'cache.json');
+    fs.writeFileSync(
+      transcriptPath,
+      [
+        JSON.stringify({
+          tool_calls: [{ name: 'swarm', args: { action: 'add', name: 'research', tasks: ['core', 'tests'] } }],
+        }),
+        JSON.stringify({
+          content: JSON.stringify({ conversationId: workerId }),
+        }),
+      ].join('\n'),
+      'utf8'
+    );
+
+    const resolved = resolveSubagentByConversationId(workerId, {
+      brainRoot: tmp,
+      cachePath,
+    });
+    assert.equal(resolved?.role, 'research-1');
+    assert.equal(resolved?.swarmRole, 'worker');
+    assert.equal(resolved?.parentConversationId, leadId);
+
+    // 2. swarm(add) from coordinator emits pending workers + chat visit + coordinator tool_start
+    const swarmAddEvs = buildAntigravityEvents(
+      {
+        hookEventName: 'PreToolUse',
+        conversationId: leadId,
+        toolCall: { name: 'swarm', args: { action: 'add', name: 'scout', n: 2 } },
+      },
+      { resolveSubagent: false, now: 5000 }
+    );
+    assert.equal(swarmAddEvs.filter((e) => e.event === 'subagent_pending').length, 2);
+    assert.equal(swarmAddEvs.find((e) => e.event === 'visit_start')?.visitType, 'chat');
+    assert.equal(swarmAddEvs.find((e) => e.event === 'tool_start')?.swarmRole, 'coordinator');
+
+    // 3. swarm(kill) emits swarm_kill
+    const swarmKillEvs = buildAntigravityEvents(
+      {
+        hookEventName: 'PreToolUse',
+        conversationId: leadId,
+        toolCall: { name: 'swarm', args: { action: 'kill', name: 'scout-1' } },
+      },
+      { resolveSubagent: false, now: 5100 }
+    );
+    assert.equal(swarmKillEvs[0].event, 'swarm_kill');
+    assert.equal(swarmKillEvs[0].targetRole, 'scout-1');
+
+    // 4. post_message mentions @coordinator and @peer
+    assert.deepEqual(extractMentions('Done @coordinator and @worker-2 (not @all)'), ['coordinator', 'worker-2']);
+
+    const postToLead = buildAntigravityEvents(
+      {
+        hookEventName: 'PreToolUse',
+        conversationId: workerId,
+        toolCall: { name: 'post_message', args: { text: '@coordinator report ready' } },
+      },
+      { resolverOptions: { brainRoot: tmp, cachePath }, now: 5200 }
+    );
+    assert.equal(postToLead[0].event, 'board_post');
+    assert.equal(postToLead[1].event, 'visit_start');
+    assert.equal(postToLead[1].visitType, 'deliver');
+    assert.equal(postToLead[1].targetRole, 'coordinator');
+
+    // 5. read_board emits board_read + tool_start
+    const readEvs = buildAntigravityEvents(
+      { hookEventName: 'PreToolUse', conversationId: workerId, toolCall: { name: 'read_board', args: {} } },
+      { resolveSubagent: false, now: 5300 }
+    );
+    assert.equal(readEvs[0].event, 'board_read');
+    assert.equal(readEvs[1].event, 'tool_start');
+
+    // 6. swarm_wait emits persistent swarm_wait event; Stop for subagent emits deliver + turn_done
+    const waitEvs = buildAntigravityEvents(
+      { hookEventName: 'PreToolUse', conversationId: workerId, toolCall: { name: 'swarm_wait', args: { since: 10 } } },
+      { resolveSubagent: false, now: 5400 }
+    );
+    assert.equal(waitEvs.length, 1);
+    assert.equal(waitEvs[0].event, 'swarm_wait');
+
+    const subStopEvs = buildAntigravityEvents(
+      { hookEventName: 'Stop', conversationId: workerId, fullyIdle: true },
+      { resolverOptions: { brainRoot: tmp, cachePath }, now: 5500 }
+    );
+    assert.equal(subStopEvs.length, 2);
+    assert.equal(subStopEvs[0].event, 'visit_start');
+    assert.equal(subStopEvs[0].visitType, 'deliver');
+    assert.equal(subStopEvs[1].event, 'turn_done');
+  } finally {
+    clearMemoryCache();
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
 });

@@ -69,6 +69,60 @@ export function extractSubagentSpecsFromArgs(args) {
   return [];
 }
 
+function parseJsonArg(args) {
+  if (!args) return null;
+  let obj = args;
+  if (typeof obj === 'string') {
+    try {
+      obj = JSON.parse(obj);
+    } catch {
+      return null;
+    }
+  }
+  return obj && typeof obj === 'object' ? obj : null;
+}
+
+/**
+ * Extract Swarm worker specs from a `swarm` tool invocation args object (only for action === 'add').
+ * Returns Array<{ role, typeName, swarmRole }>
+ */
+export function extractSwarmAddSpecsFromArgs(args) {
+  const obj = parseJsonArg(args);
+  if (!obj) return [];
+  const action = cleanArgValue(obj.action ?? obj.Action ?? '').toLowerCase();
+  if (action !== 'add') return [];
+
+  const baseName = cleanArgValue(obj.name ?? obj.Name ?? '') || 'worker';
+  let tasks = obj.tasks ?? obj.Tasks;
+  if (typeof tasks === 'string') {
+    try {
+      tasks = JSON.parse(tasks);
+    } catch {
+      tasks = null;
+    }
+  }
+
+  if (Array.isArray(tasks) && tasks.length > 0) {
+    return tasks.map((_, i) => ({
+      role: `${baseName}-${i + 1}`,
+      typeName: 'swarm_worker',
+      swarmRole: 'worker',
+    }));
+  }
+
+  const n = Number(obj.n ?? obj.N ?? 0);
+  if (Number.isFinite(n) && n > 1) {
+    const count = Math.min(Math.floor(n), 20);
+    return Array.from({ length: count }, (_, i) => ({
+      role: `${baseName}-${i + 1}`,
+      typeName: 'swarm_worker',
+      swarmRole: 'worker',
+    }));
+  }
+
+  return [{ role: baseName, typeName: 'swarm_worker', swarmRole: 'worker' }];
+}
+
 /**
  * Extract created child conversationIds from a tool-response GENERIC entry content string.
  */
@@ -105,10 +159,14 @@ export function parseTranscriptLines(rawText, parentConversationId = '') {
     if (!line) continue;
     // Fast pre-filter to skip irrelevant lines without full JSON.parse
     const hasInvoke = line.includes('invoke_subagent');
+    const hasSwarm = line.includes('swarm');
     const hasCreated = line.includes('conversationId') && (
-      line.includes('Created the following subagent') || line.includes('logAbsoluteUri')
+      line.includes('Created the following subagent')
+      || line.includes('logAbsoluteUri')
+      || hasSwarm
+      || pendingSpecs.length > 0
     );
-    if (!hasInvoke && !hasCreated) continue;
+    if (!hasInvoke && !hasSwarm && !hasCreated) continue;
 
     let entry;
     try {
@@ -126,6 +184,11 @@ export function parseTranscriptLines(rawText, parentConversationId = '') {
           } else {
             pendingSpecs.push({ role: '', typeName: '' });
           }
+        } else if (tc?.name === 'swarm') {
+          const specs = extractSwarmAddSpecsFromArgs(tc.args);
+          if (specs.length > 0) {
+            pendingSpecs.push(...specs);
+          }
         }
       }
     }
@@ -139,6 +202,7 @@ export function parseTranscriptLines(rawText, parentConversationId = '') {
           role: spec.role,
           typeName: spec.typeName,
           parentConversationId,
+          ...(spec.swarmRole ? { swarmRole: spec.swarmRole } : {}),
         });
       }
     }

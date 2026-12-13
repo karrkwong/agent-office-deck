@@ -304,3 +304,65 @@ test('atomic state file persistence and offline pendingEvents ingestion + config
     fs.rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test('swarm_wait stays persistent until woken by tool_end/tool_start or removed by swarm_kill', () => {
+  const engine = createStateEngine({
+    config: { doneAutoClearMs: 5000, staleTimeoutMs: 600000 },
+    stateFilePath: null,
+    persist: false,
+  });
+  const t0 = 100000;
+
+  engine.ingestEvent({
+    agentId: 'lead-1',
+    source: 'antigravity',
+    kind: 'main',
+    swarmRole: 'coordinator',
+    displayName: 'Lead',
+    event: 'tool_start',
+    toolName: 'swarm',
+    timestamp: t0,
+  });
+
+  engine.ingestEvent({
+    agentId: 'worker-1',
+    source: 'antigravity',
+    kind: 'subagent',
+    parentId: 'lead-1',
+    role: 'scout-1',
+    displayName: 'scout-1',
+    swarmRole: 'worker',
+    event: 'swarm_wait',
+    timestamp: t0 + 100,
+  });
+
+  const waiting = engine.getAgent('worker-1');
+  assert.equal(waiting.status, 'done');
+  assert.equal(waiting.swarmWaiting, true);
+  assert.equal(engine.getAgent('lead-1').swarmRole, 'coordinator');
+
+  // Immune to doneAutoClearMs while waiting on board
+  engine.tick(t0 + 20000);
+  assert.equal(engine.getAgent('worker-1')?.status, 'done');
+  assert.equal(engine.getAgent('worker-1')?.swarmWaiting, true);
+
+  // Woken by tool_end when swarm_wait returns
+  engine.ingestEvent({
+    agentId: 'worker-1',
+    event: 'tool_end',
+    toolName: 'swarm_wait',
+    timestamp: t0 + 21000,
+  });
+  assert.equal(engine.getAgent('worker-1')?.status, 'working');
+  assert.equal(engine.getAgent('worker-1')?.swarmWaiting, false);
+
+  // Removed cleanly by swarm_kill matching targetRole
+  engine.ingestEvent({
+    agentId: 'lead-1',
+    event: 'swarm_kill',
+    targetRole: 'scout-1',
+    timestamp: t0 + 22000,
+  });
+  assert.equal(engine.getAgent('worker-1'), null);
+  assert.equal(engine.getAgent('lead-1')?.status, 'working');
+});

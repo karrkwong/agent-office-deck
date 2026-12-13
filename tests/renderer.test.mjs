@@ -574,3 +574,59 @@ test('renderDeskSvg animates target_visit across walk-in, interact, and walk-out
   }
   assert.equal(new Set(walkPhases.map((r) => r.dataUrl)).size, 3);
 });
+
+test('renderDeskSvg renders Swarm deliver handoff phases, source_queued badge, and coordinator LEAD crown', () => {
+  clearDeskRenderCache();
+
+  const leadDesk = renderDeskSvg(
+    makeDeskSlot({
+      occupied: true,
+      status: 'working',
+      displayName: 'Lead',
+      swarmRole: 'coordinator',
+      visitOverlay: {
+        role: 'target_visit',
+        progress: 0.55,
+        enterFromLeft: false,
+        visitorAvatarId: 1,
+        targetSlot: 0,
+        visitType: 'deliver',
+        isArchive: false,
+      },
+    }),
+    2
+  );
+  const queuedWorker = renderDeskSvg(
+    makeDeskSlot({
+      occupied: true,
+      status: 'done',
+      displayName: 'worker-2',
+      swarmRole: 'worker',
+      swarmWaiting: true,
+      visitOverlay: {
+        role: 'source_queued',
+        progress: 0,
+        targetSlot: 0,
+        visitType: 'deliver',
+        targetLabel: 'Lead',
+      },
+    }),
+    1
+  );
+  const normalWorker = renderDeskSvg(
+    makeDeskSlot({
+      occupied: true,
+      status: 'done',
+      displayName: 'worker-2',
+      swarmRole: 'worker',
+      swarmWaiting: true,
+    }),
+    1
+  );
+
+  assertValidDataUrl(leadDesk, 200, 200);
+  assertValidDataUrl(queuedWorker, 200, 200);
+  assertValidDataUrl(normalWorker, 200, 200);
+  assert.notEqual(queuedWorker.dataUrl, normalWorker.dataUrl);
+  assert.notEqual(leadDesk.dataUrl, normalWorker.dataUrl);
+});

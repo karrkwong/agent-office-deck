@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 
 import {
+  DEFAULT_BOARD_READ_COOLDOWN_MS,
   computeEmptyRelayPath,
   createVisitEngine,
 } from '../core/visit-engine.mjs';
@@ -27,6 +28,9 @@ function makeDesks(occupiedMap = {}) {
       pinned: false,
       agentId: info.agentId || `agent-${idx}`,
       kind: info.kind || 'main',
+      parentId: info.parentId || null,
+      role: info.role || '',
+      swarmRole: info.swarmRole || null,
       status: info.status || 'working',
       avatarId: info.avatarId ?? (idx % 4),
       displayName: info.displayName || `Bot-${idx}`,
@@ -177,4 +181,109 @@ test('target_visit sets enterFromLeft based on arrival direction', () => {
   res = engine.sync(desks, 2350);
   assert.equal(res.deskOverlays[0]?.role, 'target_visit');
   assert.equal(res.deskOverlays[0]?.enterFromLeft, false);
+});
+
+test('deliver visit carries doc outbound, hands off on target desk, returns empty-handed', () => {
+  const engine = createVisitEngine({ leaveMs: 400, relayMs: 400, holdMs: 800, returnMs: 400 });
+  const desks = makeDesks({
+    0: { agentId: 'lead', displayName: 'Lead', swarmRole: 'coordinator' },
+    3: { agentId: 'w1', displayName: 'worker-1', role: 'worker-1', swarmRole: 'worker', status: 'done' },
+  });
+
+  const v = engine.startVisit(
+    { agentId: 'w1', targetRole: 'coordinator', visitType: 'deliver', targetLabel: 'LEAD' },
+    desks,
+    1000
+  );
+  assert.ok(v);
+  assert.equal(v.targetSlot, 0);
+  assert.equal(v.visitType, 'deliver');
+  assert.deepEqual(v.relaySlots, [2, 1]);
+
+  // leaving_home -> carries doc outbound
+  let res = engine.sync(desks, 1200);
+  assert.equal(res.deskOverlays[3]?.role, 'source_leave');
+  assert.equal(res.deskOverlays[3]?.carryingDoc, true);
+
+  // relay_out -> carries doc outbound
+  res = engine.sync(desks, 1600);
+  assert.equal(res.deskOverlays[2]?.role, 'relay_walk');
+  assert.equal(res.deskOverlays[2]?.carryingDoc, true);
+
+  // visiting -> target_visit deliver at desk 0
+  res = engine.sync(desks, 2300);
+  assert.equal(res.deskOverlays[0]?.role, 'target_visit');
+  assert.equal(res.deskOverlays[0]?.visitType, 'deliver');
+
+  // relay_back -> empty-handed after handing off folder
+  res = engine.sync(desks, 3100);
+  assert.equal(res.deskOverlays[1]?.role, 'relay_walk');
+  assert.equal(res.deskOverlays[1]?.carryingDoc, false);
+
+  // returning_home -> empty-handed
+  res = engine.sync(desks, 3900);
+  assert.equal(res.deskOverlays[3]?.role, 'source_return');
+  assert.equal(res.deskOverlays[3]?.carryingDoc, false);
+});
+
+test('busy target desk queues concurrent workers FIFO (source_queued) and drains when free', () => {
+  const engine = createVisitEngine({ leaveMs: 200, relayMs: 0, holdMs: 600, returnMs: 200 });
+  const desks = makeDesks({
+    0: { agentId: 'lead', displayName: 'Lead', swarmRole: 'coordinator' },
+    1: { agentId: 'w1', displayName: 'worker-1', role: 'worker-1', swarmRole: 'worker' },
+    2: { agentId: 'w2', displayName: 'worker-2', role: 'worker-2', swarmRole: 'worker' },
+    3: { agentId: 'w3', displayName: 'worker-3', role: 'worker-3', swarmRole: 'worker' },
+  });
+
+  const v1 = engine.startVisit({ agentId: 'w1', targetAgentId: 'lead', visitType: 'deliver' }, desks, 1000);
+  const q2 = engine.startVisit({ agentId: 'w2', targetAgentId: 'lead', visitType: 'deliver' }, desks, 1010);
+  const q3 = engine.startVisit({ agentId: 'w3', targetAgentId: 'lead', visitType: 'deliver' }, desks, 1020);
+  assert.equal(v1.phase, 'leaving_home');
+  assert.equal(q2.queued, true);
+  assert.equal(q3.queued, true);
+
+  // While w1 is visiting lead, w2 & w3 display source_queued on desks 2 & 3
+  let res = engine.sync(desks, 1500);
+  assert.equal(res.deskOverlays[0]?.role, 'target_visit');
+  assert.equal(res.deskOverlays[2]?.role, 'source_queued');
+  assert.equal(res.deskOverlays[3]?.role, 'source_queued');
+  assert.equal(engine.getQueuedCount(), 2);
+
+  // At t=1850, w1 finishes visiting (enters returning_home) -> w2 dequeues FIFO, w3 stays queued
+  res = engine.sync(desks, 1850);
+  assert.equal(res.deskOverlays[1]?.role, 'source_return');
+  assert.equal(res.deskOverlays[2]?.role, 'source_leave');
+  assert.equal(res.deskOverlays[3]?.role, 'source_queued');
+  assert.equal(engine.getQueuedCount(), 1);
+});
+
+test('read_board visit fetches last poster with 15s per-agent cooldown', () => {
+  const engine = createVisitEngine({ leaveMs: 100, relayMs: 0, holdMs: 400, returnMs: 100 });
+  const desks = makeDesks({
+    0: { agentId: 'w1', displayName: 'worker-1', role: 'worker-1' },
+    2: { agentId: 'w2', displayName: 'worker-2', role: 'worker-2' },
+  });
+
+  engine.recordBoardPost({ agentId: 'w1', role: 'worker-1', displayName: 'worker-1', timestamp: 1000 });
+  const first = engine.tryBoardReadVisit({ agentId: 'w2', timestamp: 1500 }, desks, 1500);
+  assert.equal(first.triggered, true);
+  assert.equal(first.visit?.targetSlot, 0);
+  assert.equal(first.visit?.visitType, 'fetch');
+
+  // Within 15s cooldown -> blocked
+  const second = engine.tryBoardReadVisit(
+    { agentId: 'w2', timestamp: 1500 + DEFAULT_BOARD_READ_COOLDOWN_MS - 100 },
+    desks,
+    1500 + DEFAULT_BOARD_READ_COOLDOWN_MS - 100
+  );
+  assert.equal(second.triggered, false);
+  assert.equal(second.reason, 'cooldown');
+
+  // After 15s cooldown -> allowed again
+  const third = engine.tryBoardReadVisit(
+    { agentId: 'w2', timestamp: 1500 + DEFAULT_BOARD_READ_COOLDOWN_MS },
+    desks,
+    1500 + DEFAULT_BOARD_READ_COOLDOWN_MS
+  );
+  assert.equal(third.triggered, true);
 });

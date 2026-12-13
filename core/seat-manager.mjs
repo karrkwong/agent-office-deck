@@ -57,6 +57,8 @@ function buildEmptySlot(slotIndex, globalIndex, pinConfig = null) {
     toolBadge: '',
     avatarId,
     appName: pinConfig?.appName || null,
+    swarmRole: null,
+    swarmWaiting: false,
     startedAt: null,
     updatedAt: null,
     doneAt: null,
@@ -91,6 +93,8 @@ function buildOccupiedSlot(slotIndex, globalIndex, agent, pinConfig = null) {
     updatedAt: agent.updatedAt ?? null,
     doneAt: agent.doneAt ?? null,
     reason: agent.reason || '',
+    swarmRole: agent.swarmRole || null,
+    swarmWaiting: Boolean(agent.swarmWaiting),
   };
 }
 
