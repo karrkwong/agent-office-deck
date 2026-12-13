@@ -7,6 +7,13 @@ import { fileURLToPath } from 'node:url';
 export const ULANZI_NODE_BIN = '/Applications/Ulanzi Studio.app/Contents/MacOS/NodeJS/node';
 export const DEFAULT_HOOKS_PATH = path.join(os.homedir(), '.gemini', 'config', 'hooks.json');
 
+export function resolveDefaultNodeBin() {
+  if (fs.existsSync(ULANZI_NODE_BIN)) {
+    return ULANZI_NODE_BIN;
+  }
+  return process.execPath;
+}
+
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 export const DEFAULT_HOOK_SCRIPT_PATH = path.resolve(__dirname, '..', 'adapters', 'antigravity', 'hook.mjs');
 
@@ -20,7 +27,7 @@ function isMainModule(metaUrl) {
 }
 
 export function buildAntigravityHookEntry(options = {}) {
-  const nodeBin = options.nodeBin || ULANZI_NODE_BIN;
+  const nodeBin = options.nodeBin || resolveDefaultNodeBin();
   const hookScriptPath = options.hookScriptPath || DEFAULT_HOOK_SCRIPT_PATH;
   const command = `"${nodeBin}" "${hookScriptPath}"`;
   const handler = { type: 'command', command, timeout: 5 };
@@ -107,7 +114,7 @@ export function installAntigravityHook(options = {}) {
   const configPath = options.configPath || process.env.AGENT_OFFICE_HOOKS_PATH || DEFAULT_HOOKS_PATH;
   const dryRun = Boolean(options.dryRun);
   const uninstall = Boolean(options.uninstall);
-  const nodeBin = options.nodeBin || ULANZI_NODE_BIN;
+  const nodeBin = options.nodeBin || resolveDefaultNodeBin();
   const hookScriptPath = options.hookScriptPath || DEFAULT_HOOK_SCRIPT_PATH;
 
   const existed = fs.existsSync(configPath);

@@ -2,7 +2,7 @@
   "UUID": "com.local.agentoffice.plugin",
   "Name": "Agent Office Deck",
   "Description": "Live pixel-art AI Agent office cubicles, approval alerts, and one-tap focus on your Ulanzi D200X.",
-  "Author": "Local Customization",
+  "Author": "karrkwong",
   "Version": "1.0.0",
   "Icon": "resources/icon.png",
   "Category": "Agent Office",
@@ -44,7 +44,7 @@
     },
     {
       "Name": "Office Banner",
-      "Tooltip": "Wide reception status strip (458x196) for D200X mini screen. Press to open Web Console.",
+      "Tooltip": "2x close-up interactive break room lounge (458x196). Press to switch camera zones.",
       "Icon": "resources/icon.png",
       "UUID": "com.local.agentoffice.plugin.banner",
       "States": [

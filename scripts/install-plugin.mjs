@@ -19,11 +19,6 @@ const ULANZI_PLUGINS_DIR = path.join(
   'Plugins'
 );
 const DEST_PLUGIN = path.join(ULANZI_PLUGINS_DIR, PLUGIN_FOLDER_NAME);
-const GEMINI_NODE_MODULES = path.join(
-  ULANZI_PLUGINS_DIR,
-  'com.local.geminiusage.ulanziPlugin',
-  'node_modules'
-);
 
 const BUNDLE_DIRS = ['core', 'renderer', 'web', 'config'];
 
@@ -35,7 +30,6 @@ function findWsPackageDir() {
   const candidates = [
     path.join(SRC_PLUGIN, 'node_modules', 'ws'),
     path.join(PROJECT_ROOT, 'node_modules', 'ws'),
-    path.join(GEMINI_NODE_MODULES, 'ws'),
   ];
   for (const candidate of candidates) {
     if (fs.existsSync(path.join(candidate, 'package.json'))) {

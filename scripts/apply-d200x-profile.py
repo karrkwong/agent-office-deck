@@ -31,7 +31,6 @@ CODEPOINTS = SKILL_DIR / "assets" / "fonts" / "MaterialIcons-Regular.codepoints"
 DEVICE_MODEL = "D200X"
 PROFILE_NAME = "Agent_Office"
 GENERAL_NAME = "General"
-RETIRED_PROFILES = {"Antigravity_D200X"}
 
 PLUGINS = {
     "pages": {"Name": "Pages", "UUID": "com.ulanzi.deck.page", "Version": "1.0"},
@@ -421,9 +420,25 @@ def main() -> int:
         help="Do not switch CurrentProfile to Agent_Office after installing it.",
     )
     parser.add_argument(
+        "--with-gemini-usage",
+        action="store_true",
+        help="Optional: bind keys 0_2 / 1_2 to Gemini Usage Monitor (if installed); left empty by default.",
+    )
+    parser.add_argument(
+        "--set-default",
+        action="store_true",
+        help="Claim App='default' on Agent_Office and clear App='default' from existing profiles.",
+    )
+    parser.add_argument(
+        "--remove-profile",
+        action="append",
+        default=[],
+        help="Optional legacy profile name to remove cleanly (repeatable).",
+    )
+    parser.add_argument(
         "--keep-antigravity",
         action="store_true",
-        help="Keep the legacy Antigravity_D200X profile instead of deleting it.",
+        help=argparse.SUPPRESS,
     )
     parser.add_argument(
         "--device-uuid",
@@ -437,7 +452,9 @@ def main() -> int:
     if not BANNER_PLACEHOLDER.is_file():
         raise RuntimeError(f"Missing banner placeholder: {BANNER_PLACEHOLDER}")
 
-    retired = set() if args.keep_antigravity else set(RETIRED_PROFILES)
+    retired = set(args.remove_profile or [])
+    if args.keep_antigravity:
+        retired.discard("Antigravity_D200X")
 
     profiles_v2 = DATA_ROOT / "ProfilesV2"
     profiles_v2.mkdir(parents=True, exist_ok=True)
@@ -484,20 +501,21 @@ def main() -> int:
         shutil.copy2(PLUGIN_ICON, img_dir / "action_default.png")
         shutil.copy2(PLUGIN_ICON, img_dir / "page_prev.png")
         shutil.copy2(PLUGIN_ICON, img_dir / "page_next.png")
-        prepare_usage_icon(
-            img_dir / "usage_0_2_5h.png",
-            [old_office_dir, antigravity_dir],
-            ["usage_0_2_5h.png", "usage_2_0_5h.png", "k3_1.png"],
-            "5H",
-            (96, 165, 250),
-        )
-        prepare_usage_icon(
-            img_dir / "usage_1_2_weekly.png",
-            [old_office_dir, antigravity_dir],
-            ["usage_1_2_weekly.png", "usage_2_1_weekly.png", "k4_1.png"],
-            "WK",
-            (167, 139, 250),
-        )
+        if args.with_gemini_usage:
+            prepare_usage_icon(
+                img_dir / "usage_0_2_5h.png",
+                [old_office_dir, antigravity_dir],
+                ["usage_0_2_5h.png", "usage_2_0_5h.png", "k3_1.png"],
+                "5H",
+                (96, 165, 250),
+            )
+            prepare_usage_icon(
+                img_dir / "usage_1_2_weekly.png",
+                [old_office_dir, antigravity_dir],
+                ["usage_1_2_weekly.png", "usage_2_1_weekly.png", "k4_1.png"],
+                "WK",
+                (167, 139, 250),
+            )
         render_banner_fallback_icon(img_dir / "k3_2.png")
         render_knob_placeholder(img_dir / "knob_2_3_page.png", "PAGE", (56, 189, 248))
         render_profile_knob_icon(img_dir / "knob_3_3_profile.png")
@@ -534,20 +552,21 @@ def main() -> int:
                 view_param=[vp("desk_default.png", "")],
             )
 
-        keypad_actions["0_2"] = make_plugin_action(
-            action_uuid="com.local.geminiusage.plugin.status",
-            name="5h Remaining",
-            action_param={"mode": "gemini"},
-            view_param=[vp("usage_0_2_5h.png", "")],
-            plugin_key="geminiusage",
-        )
-        keypad_actions["1_2"] = make_plugin_action(
-            action_uuid="com.local.geminiusage.plugin.status",
-            name="Weekly",
-            action_param={"mode": "weekly"},
-            view_param=[vp("usage_1_2_weekly.png", "")],
-            plugin_key="geminiusage",
-        )
+        if args.with_gemini_usage:
+            keypad_actions["0_2"] = make_plugin_action(
+                action_uuid="com.local.geminiusage.plugin.status",
+                name="5h Remaining",
+                action_param={"mode": "gemini"},
+                view_param=[vp("usage_0_2_5h.png", "")],
+                plugin_key="geminiusage",
+            )
+            keypad_actions["1_2"] = make_plugin_action(
+                action_uuid="com.local.geminiusage.plugin.status",
+                name="Weekly",
+                action_param={"mode": "weekly"},
+                view_param=[vp("usage_1_2_weekly.png", "")],
+                plugin_key="geminiusage",
+            )
 
         keypad_actions["2_2"] = make_plugin_action(
             action_uuid="com.local.agentoffice.plugin.action",
@@ -592,7 +611,7 @@ def main() -> int:
         write_json(
             staging_dir / "manifest.json",
             {
-                "App": "default",
+                "App": "default" if args.set_default else "",
                 "Device": {"Model": DEVICE_MODEL, "UUID": device_uuid},
                 "Icon": "icon_profile.png",
                 "Name": PROFILE_NAME,
@@ -621,7 +640,7 @@ def main() -> int:
                 left_target=l_tgt,
                 press_target=p_tgt,
                 right_target=r_tgt,
-                clear_default_app=True,
+                clear_default_app=bool(args.set_default),
             )
             print(f"UPDATED {name} (Keypad untouched, 3_3->{l_tgt[0]}/{p_tgt[0]}/{r_tgt[0]})")
 

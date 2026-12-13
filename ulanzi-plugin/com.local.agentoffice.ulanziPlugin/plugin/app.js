@@ -91,6 +91,7 @@ function decodeContextSafe(context) {
 }
 
 function focusMacApp(appName) {
+  if (process.platform !== 'darwin') return;
   const target = String(appName || '').trim();
   if (!target) return;
   execFile('open', ['-a', target], (err) => {
@@ -101,6 +102,7 @@ function focusMacApp(appName) {
 }
 
 function openWebConsole() {
+  if (process.platform !== 'darwin') return;
   execFile('open', [HUB_BASE_URL], (err) => {
     if (err) {
       log('openWebConsole failed:', err.message);

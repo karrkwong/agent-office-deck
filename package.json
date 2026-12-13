@@ -1,7 +1,24 @@
 {
   "name": "agent-office-deck",
   "version": "1.0.0",
-  "description": "Pixel-art AI Agent Virtual Office for Ulanzi D200X Stream Deck",
+  "description": "Pixel-art virtual office for AI coding agents on Ulanzi D200X stream controllers, with a 1:1 web simulator.",
+  "license": "MIT",
+  "author": "karrkwong",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/karrkwong/agent-office-deck.git"
+  },
+  "homepage": "https://github.com/karrkwong/agent-office-deck#readme",
+  "keywords": [
+    "ai-agents",
+    "antigravity",
+    "claude-code",
+    "ulanzi",
+    "d200x",
+    "stream-controller",
+    "pixel-art",
+    "nodejs"
+  ],
   "type": "module",
   "engines": {
     "node": ">=20.0.0"

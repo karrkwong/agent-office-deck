@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { ULANZI_NODE_BIN, computeLineDiff } from './install-antigravity-hook.mjs';
+import { resolveDefaultNodeBin, computeLineDiff } from './install-antigravity-hook.mjs';
 
 export const DEFAULT_CLAUDE_SETTINGS_PATH = path.join(os.homedir(), '.claude', 'settings.json');
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -63,7 +63,7 @@ export function installClaudeHook(options = {}) {
   const configPath = options.configPath || process.env.AGENT_OFFICE_CLAUDE_SETTINGS_PATH || DEFAULT_CLAUDE_SETTINGS_PATH;
   const dryRun = Boolean(options.dryRun);
   const uninstall = Boolean(options.uninstall);
-  const nodeBin = options.nodeBin || ULANZI_NODE_BIN;
+  const nodeBin = options.nodeBin || resolveDefaultNodeBin();
   const hookScriptPath = options.hookScriptPath || DEFAULT_CLAUDE_HOOK_SCRIPT_PATH;
   const command = `"${nodeBin}" "${hookScriptPath}"`;
   const handler = { type: 'command', command, timeout: 5 };
