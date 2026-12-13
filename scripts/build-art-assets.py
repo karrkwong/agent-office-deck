@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import zlib
 from pathlib import Path
-from PIL import Image, ImageChops, ImageEnhance
+from PIL import Image, ImageChops, ImageDraw, ImageEnhance, ImageFilter
 
 SCRIPT_DIR = Path(__file__).resolve().parent
 PROJECT_ROOT = SCRIPT_DIR.parent
@@ -17,7 +17,6 @@ STATES = ("working", "approval", "done", "error")
 
 STATE_WASH = {
     "approval": ((245, 158, 11), 0.10),
-    "done": ((16, 185, 129), 0.08),
     "error": ((220, 38, 38), 0.07),
 }
 
@@ -53,6 +52,113 @@ def make_left_monitor_mask(width: int, height: int) -> Image.Image:
             row[x] = 0
     strip = Image.frombytes("L", (width, 1), bytes(row))
     return strip.resize((width, height), Image.Resampling.NEAREST)
+
+
+def make_monitor_off_mask(width: int, height: int, has_keyboard_hands: bool) -> Image.Image:
+    """Create a contoured feathered mask over the Joby monitor, bezel glow, and desk/keyboard spill."""
+    sx = width / 1024.0
+    sy = height / 1024.0
+
+    def pt(x: int, y: int) -> tuple[int, int]:
+        return (int(round(x * sx)), int(round(y * sy)))
+
+    if not has_keyboard_hands:
+        # Contoured around emp_0_done's raised fist (x>=449, y=340..374) & sleeve (x>=469, y=374..432),
+        # while sweeping the unhanded keyboard clean of green glow.
+        poly_ref = [
+            (287, 322),
+            (310, 298),
+            (462, 340),
+            (445, 342),
+            (445, 373),
+            (460, 376),
+            (466, 386),
+            (466, 428),
+            (486, 444),
+            (486, 520),
+            (436, 545),
+            (354, 546),
+            (313, 514),
+            (313, 480),
+            (287, 464),
+        ]
+    else:
+        # Contoured around working poses' sleeves (x>=462 at y=432), left fingertips (x>=448 at y=444..472),
+        # and right hand (x>=506 at y>=480).
+        poly_ref = [
+            (287, 322),
+            (310, 298),
+            (478, 355),
+            (478, 412),
+            (460, 432),
+            (445, 443),
+            (445, 471),
+            (484, 480),
+            (484, 522),
+            (436, 545),
+            (354, 546),
+            (313, 514),
+            (313, 480),
+            (287, 464),
+        ]
+
+    mask = Image.new("L", (width, height), 0)
+    draw = ImageDraw.Draw(mask)
+    draw.polygon([pt(x, y) for x, y in poly_ref], fill=255)
+    mask = mask.filter(ImageFilter.GaussianBlur(radius=max(1.0, 2.0 * sx)))
+
+    # Clamp strictly left of raised fist / keyboard fingertips so skin and outlines never clip.
+    mp = mask.load()
+    if not has_keyboard_hands:
+        y0, y1 = int(336 * sy), int(376 * sy)
+        x_lim = int(448 * sx)
+        x_scan_start, x_scan_end = int(445 * sx), min(width, int(460 * sx))
+    else:
+        y0, y1 = int(442 * sy), int(474 * sy)
+        x_lim = int(447 * sx)
+        x_scan_start, x_scan_end = int(444 * sx), min(width, int(460 * sx))
+
+    fade_span = max(1.0, 3.0 * sx)
+    for y in range(max(0, y0), min(height, y1)):
+        for x in range(max(0, x_scan_start), x_scan_end):
+            if x >= x_lim:
+                mp[x, y] = 0
+            else:
+                cap = int(255 * (x_lim - x) / fade_span)
+                if mp[x, y] > cap:
+                    mp[x, y] = cap
+
+    return mask
+
+
+def _suppress_finger_cyan_spill(img: Image.Image) -> Image.Image:
+    """Neutralize residual cyan monitor bounce on dark keyboard keys right under the left fingertips."""
+    w, h = img.size
+    sx, sy = w / 1024.0, h / 1024.0
+    out = img.copy()
+    px = out.load()
+    for y in range(max(0, int(440 * sy)), min(h, int(476 * sy))):
+        for x in range(max(0, int(444 * sx)), min(w, int(464 * sx))):
+            r, g, b = px[x, y]
+            if b > r + 14 and g > r + 6 and r < 125:
+                gray = int(0.45 * r + 0.35 * g + 0.20 * b)
+                px[x, y] = (
+                    int(0.35 * r + 0.65 * gray),
+                    int(0.35 * g + 0.65 * gray),
+                    int(0.25 * b + 0.75 * (gray + 6)),
+                )
+    return out
+
+
+def turn_off_monitor(src: Image.Image, desk_empty: Image.Image, has_keyboard_hands: bool) -> Image.Image:
+    """Composite the powered-off matte Joby monitor from desk_empty onto src."""
+    w, h = src.size
+    empty_resized = desk_empty.resize((w, h), Image.Resampling.LANCZOS) if desk_empty.size != (w, h) else desk_empty
+    mask = make_monitor_off_mask(w, h, has_keyboard_hands=has_keyboard_hands)
+    composited = Image.composite(empty_resized, src, mask)
+    if has_keyboard_hands:
+        composited = _suppress_finger_cyan_spill(composited)
+    return composited
 
 
 def synthesize_state_from_working(base_working: Image.Image, anchor_state: Image.Image, state: str) -> Image.Image:
@@ -136,14 +242,21 @@ def main() -> int:
         working = load_rgb(f"emp_{i}_working")
         for st in STATES:
             raw_pose = try_load_rgb(f"emp_{i}_{st}")
-            if raw_pose is not None:
+            if st == "done":
+                if raw_pose is not None:
+                    tile_src = turn_off_monitor(raw_pose, desk_empty, has_keyboard_hands=False)
+                else:
+                    tile_src = turn_off_monitor(working, desk_empty, has_keyboard_hands=True)
+            elif raw_pose is not None:
                 tile_src = raw_pose
             else:
                 tile_src = synthesize_state_from_working(working, anchor_states[st], st)
             out_p, out_sz = process_and_save(tile_src, f"emp_{i}_{st}")
             results.append((out_p.name, out_sz))
 
-        idle_src = try_load_rgb(f"emp_{i}_idle") or make_idle_variant(working)
+        idle_src = try_load_rgb(f"emp_{i}_idle") or make_idle_variant(
+            turn_off_monitor(working, desk_empty, has_keyboard_hands=True)
+        )
         idle_p, idle_sz = process_and_save(idle_src, f"emp_{i}_idle")
         results.append((idle_p.name, idle_sz))
 

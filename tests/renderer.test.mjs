@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import zlib from 'node:zlib';
 
 import {
   renderDeskSvg,
@@ -711,4 +712,137 @@ test('renderDeskSvg renders non-destructive passByOverlay across working and sou
     assert.notEqual(res.dataUrl, baseQueued.dataUrl);
   }
   assert.equal(new Set(queuedPassBy.map((r) => r.dataUrl)).size, 3);
+});
+
+/**
+ * Decode a 24-bit RGB PNG dataUrl into raw RGB pixel bytes.
+ * @param {string} dataUrl
+ * @returns {{ width: number, height: number, rgb: Uint8Array }}
+ */
+function decodeRgbPngDataUrl(dataUrl) {
+  assert.ok(dataUrl.startsWith('data:image/png;base64,'), 'Expected PNG dataUrl');
+  const buf = Buffer.from(dataUrl.slice('data:image/png;base64,'.length), 'base64');
+  assert.equal(buf[0], 137);
+  assert.equal(buf[1], 80);
+  assert.equal(buf[2], 78);
+  assert.equal(buf[3], 71);
+
+  let offset = 8;
+  let width = 0;
+  let height = 0;
+  let colorType = -1;
+  const idatParts = [];
+
+  while (offset + 8 <= buf.length) {
+    const len = buf.readUInt32BE(offset);
+    const type = buf.toString('ascii', offset + 4, offset + 8);
+    const payload = buf.subarray(offset + 8, offset + 8 + len);
+    if (type === 'IHDR') {
+      width = payload.readUInt32BE(0);
+      height = payload.readUInt32BE(4);
+      assert.equal(payload[8], 8, 'Expected 8-bit PNG');
+      colorType = payload[9];
+      assert.equal(colorType, 2, 'Expected 3-byte RGB PNG');
+    } else if (type === 'IDAT') {
+      idatParts.push(payload);
+    } else if (type === 'IEND') {
+      break;
+    }
+    offset += 12 + len;
+  }
+
+  const raw = zlib.inflateSync(Buffer.concat(idatParts));
+  const bpp = 3;
+  const rowBytes = width * bpp;
+  const rgb = new Uint8Array(width * height * bpp);
+
+  for (let y = 0; y < height; y += 1) {
+    const srcOff = y * (rowBytes + 1);
+    const filter = raw[srcOff];
+    const dstOff = y * rowBytes;
+    for (let i = 0; i < rowBytes; i += 1) {
+      const x = raw[srcOff + 1 + i];
+      const a = i >= bpp ? rgb[dstOff + i - bpp] : 0;
+      const b = y > 0 ? rgb[dstOff - rowBytes + i] : 0;
+      const c = (i >= bpp && y > 0) ? rgb[dstOff - rowBytes + i - bpp] : 0;
+      let val = x;
+      if (filter === 1) val = (x + a) & 0xff;
+      else if (filter === 2) val = (x + b) & 0xff;
+      else if (filter === 3) val = (x + ((a + b) >> 1)) & 0xff;
+      else if (filter === 4) {
+        const p = a + b - c;
+        const pa = Math.abs(p - a);
+        const pb = Math.abs(p - b);
+        const pc = Math.abs(p - c);
+        const pr = (pa <= pb && pa <= pc) ? a : (pb <= pc ? b : c);
+        val = (x + pr) & 0xff;
+      }
+      rgb[dstOff + i] = val;
+    }
+  }
+
+  return { width, height, rgb };
+}
+
+function measureRegionLight(decoded, x0, y0, x1, y1) {
+  let lumaSum = 0;
+  let greenCyanSum = 0;
+  let count = 0;
+  for (let y = y0; y <= y1; y += 1) {
+    for (let x = x0; x <= x1; x += 1) {
+      const idx = (y * decoded.width + x) * 3;
+      const r = decoded.rgb[idx];
+      const g = decoded.rgb[idx + 1];
+      const b = decoded.rgb[idx + 2];
+      lumaSum += 0.2126 * r + 0.7152 * g + 0.0722 * b;
+      greenCyanSum += (g + b) * 0.5;
+      count += 1;
+    }
+  }
+  return {
+    meanLuma: lumaSum / count,
+    meanGreenCyan: greenCyanSum / count,
+  };
+}
+
+test('renderDeskSvg keeps monitor screen dark/OFF in done state across all personas and waiting modes', () => {
+  clearDeskRenderCache();
+
+  for (let avatarId = 0; avatarId <= 3; avatarId += 1) {
+    const workingRes = renderDeskSvg(
+      makeDeskSlot({
+        slotIndex: avatarId,
+        avatarId,
+        status: 'working',
+        displayName: `Bot${avatarId}`,
+      }),
+      2
+    );
+    const workingRegion = measureRegionLight(decodeRgbPngDataUrl(workingRes.dataUrl), 78, 60, 98, 108);
+
+    for (let doneMode = 0; doneMode <= 4; doneMode += 1) {
+      for (const frame of [0, 2, 5]) {
+        const doneRes = renderDeskSvg(
+          makeDeskSlot({
+            slotIndex: avatarId,
+            avatarId,
+            status: 'done',
+            doneMode,
+            displayName: `Bot${avatarId}`,
+          }),
+          frame
+        );
+        const doneRegion = measureRegionLight(decodeRgbPngDataUrl(doneRes.dataUrl), 78, 60, 98, 108);
+
+        assert.ok(
+          doneRegion.meanLuma < workingRegion.meanLuma - 15,
+          `Expected done monitor region to be noticeably darker than working (avatarId=${avatarId}, doneMode=${doneMode}, frame=${frame}: done=${doneRegion.meanLuma.toFixed(2)}, working=${workingRegion.meanLuma.toFixed(2)})`
+        );
+        assert.ok(
+          doneRegion.meanGreenCyan < workingRegion.meanGreenCyan - 15,
+          `Expected done monitor region to have lower green-cyan emission than working (avatarId=${avatarId}, doneMode=${doneMode}, frame=${frame}: done=${doneRegion.meanGreenCyan.toFixed(2)}, working=${workingRegion.meanGreenCyan.toFixed(2)})`
+        );
+      }
+    }
+  }
 });

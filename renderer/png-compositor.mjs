@@ -855,7 +855,7 @@ function animateDoneWaiting(rgba, baseRgba, emptyRgba, w, h, frame, norm) {
   const mode = Number.isInteger(norm.doneMode) ? norm.doneMode : (norm.slotIndex % 5);
 
   if (mode === 0) {
-    // Mode 0: Humming & bobbing to music + floating notes + emerald rhythm rim aura
+    // Mode 0: Humming & bobbing to music + floating notes
     const dx = [-1, 0, 1, 2, 1, 0, -1, -2][frame];
     const dy = [0, -2, -1, 0, -2, -1, 0, -1][frame];
     clearEmployeeAreaToEmpty(rgba, emptyRgba, w, h);
@@ -865,9 +865,6 @@ function animateDoneWaiting(rgba, baseRgba, emptyRgba, w, h, frame, norm) {
     const n2Y = 26 - (((frame + 2) % 4) * 4);
     drawMusicNote(rgba, w, h, 92 + (frame % 3) * 2, n1Y, false, frame % 2 === 0 ? '#34d399' : '#fde047');
     drawMusicNote(rgba, w, h, 142 - (frame % 2) * 2, n2Y, true, frame % 2 === 0 ? '#38bdf8' : '#f472b6');
-
-    const beat = [0.16, 0.28, 0.36, 0.24, 0.18, 0.32, 0.38, 0.22][frame];
-    addRadialLight(rgba, w, h, 86, 70, 28, 24, '#34d399', beat);
   } else if (mode === 1) {
     // Mode 1: Full 360-degree swivel chair spin!
     if (frame >= 1 && frame <= 6) {
@@ -919,7 +916,7 @@ function animateDoneWaiting(rgba, baseRgba, emptyRgba, w, h, frame, norm) {
     const [px, py] = path[frame];
     drawPaperPlane(rgba, w, h, px, py, frame >= 4);
   } else if (mode === 3) {
-    // Mode 3: Cozy coffee break steam wisps + gentle emerald screen aura pulse
+    // Mode 3: Cozy coffee break steam wisps
     const dx = [1, 2, 2, 2, 1, 1, 0, 0][frame];
     const dy = [0, 0, -1, -1, -1, 0, 0, 0][frame];
     clearEmployeeAreaToEmpty(rgba, emptyRgba, w, h);
@@ -934,7 +931,6 @@ function animateDoneWaiting(rgba, baseRgba, emptyRgba, w, h, frame, norm) {
     if (frame % 2 === 0) {
       fillRect(rgba, w, h, 126, 68 - (frame % 4) * 2, 3, 3, '#fb7185', 220);
     }
-    addRadialLight(rgba, w, h, 86, 70, 26, 22, '#34d399', frame % 4 < 2 ? 0.24 : 0.14);
   } else {
     // Mode 4: Celebration stretch + fluttering pixel confetti (clear of Joby shell)
     const dy = [0, -2, -4, -3, 0, -2, -3, -1][frame];
@@ -1097,14 +1093,20 @@ export function composeDeskPng(baseRgba, norm, theme, frame, options = {}) {
   // Room brightness & lamp contrast: dark restful idle vs illuminated active workspace
   if (lightT <= 0.01) {
     applyColorGain(rgba, w, h, 0.55, 0.58, 0.66);
-  } else if (lightT >= 0.99 && (norm.status === 'working' || norm.status === 'approval' || norm.status === 'done')) {
+  } else if (lightT >= 0.99 && (norm.status === 'working' || norm.status === 'approval')) {
     applyColorGain(rgba, w, h, 1.12, 1.12, 1.10);
     const lampPulse = norm.status === 'working' ? WORKING_LAMP_PULSE[frame] : 0.95;
     addRadialLight(rgba, w, h, 42, 72, 16, 16, '#fef08a', 0.42 * lampPulse);
     addRadialLight(rgba, w, h, 52, 88, 42, 28, '#fde047', 0.34 * lampPulse);
     addRadialLight(rgba, w, h, 104, 72, 92, 74, '#fffbeb', 0.14);
-    const screenCol = norm.status === 'done' ? '#34d399' : (norm.status === 'approval' ? '#fbbf24' : '#38bdf8');
+    const screenCol = norm.status === 'approval' ? '#fbbf24' : '#38bdf8';
     addRadialLight(rgba, w, h, 88, 72, 34, 30, screenCol, 0.22);
+  } else if (lightT >= 0.99 && norm.status === 'done') {
+    // Soft cozy desk lamp & room gain while keeping the monitor screen unmistakably OFF/dark
+    applyColorGain(rgba, w, h, 0.95, 0.96, 0.98);
+    addRadialLight(rgba, w, h, 42, 72, 16, 16, '#fef08a', 0.22);
+    addRadialLight(rgba, w, h, 52, 88, 42, 28, '#fde047', 0.18);
+    addRadialLight(rgba, w, h, 104, 72, 92, 74, '#fffbeb', 0.08);
   } else {
     const rG = 0.55 + (1.12 - 0.55) * lightT;
     const gG = 0.58 + (1.12 - 0.58) * lightT;
