@@ -53,6 +53,28 @@ function normalizeSlot(raw, frameIndex = 0) {
   const tProg = Math.max(0, Math.min(1, Number(rawTr?.progress) || 0));
   const tBucket = (tPhase === 'entering' || tPhase === 'leaving') ? Math.min(11, Math.floor(tProg * 12)) : 0;
   const prev = rawTr?.prevSlot && typeof rawTr.prevSlot === 'object' ? rawTr.prevSlot : null;
+  const rawVo = slot.visitOverlay && typeof slot.visitOverlay === 'object' ? slot.visitOverlay : null;
+  let visitOverlay = null;
+  if (rawVo && rawVo.role) {
+    const vProg = Math.max(0, Math.min(1, Number(rawVo.progress) || 0));
+    const vBuckets = rawVo.role === 'target_visit' ? 8 : 12;
+    const vBucket = Math.min(vBuckets - 1, Math.floor(vProg * vBuckets));
+    visitOverlay = {
+      role: String(rawVo.role),
+      bucket: vBucket,
+      progress: (vBucket + 0.5) / vBuckets,
+      facingRight: Boolean(rawVo.facingRight),
+      visitorAvatarId: Number.isFinite(Number(rawVo.visitorAvatarId))
+        ? Math.abs(Math.trunc(Number(rawVo.visitorAvatarId))) % 8
+        : 0,
+      visitorName: String(rawVo.visitorName || ''),
+      targetSlot: Number.isInteger(rawVo.targetSlot) ? rawVo.targetSlot : 0,
+      targetLabel: String(rawVo.targetLabel || ''),
+      visitType: rawVo.visitType === 'chat' ? 'chat' : 'fetch',
+      isArchive: Boolean(rawVo.isArchive),
+      carryingDoc: Boolean(rawVo.carryingDoc),
+    };
+  }
   const rawFrame = Math.max(0, Math.trunc(Number(frameIndex) || 0));
   const doneCycle = Math.floor(rawFrame / 24);
   let doneMode = 0;
@@ -82,10 +104,15 @@ function normalizeSlot(raw, frameIndex = 0) {
     transitionProgress: (tPhase === 'entering' || tPhase === 'leaving') ? (tBucket + 0.5) / 12 : tProg,
     prevAvatarId: prev && Number.isFinite(Number(prev.avatarId)) ? Math.abs(Math.trunc(Number(prev.avatarId))) % 8 : avatarId,
     prevStatus: prev?.status && validStatuses.has(prev.status) ? prev.status : 'done',
+    visitOverlay,
   };
 }
 
 function buildCacheKey(norm, frame) {
+  const vo = norm.visitOverlay;
+  const voKey = vo
+    ? `${vo.role}:${vo.bucket}:${vo.facingRight ? 1 : 0}:${vo.visitorAvatarId}:${vo.targetSlot}:${vo.visitType}:${vo.isArchive ? 1 : 0}:${vo.carryingDoc ? 1 : 0}:${vo.targetLabel}`
+    : '';
   return [
     norm.slotIndex,
     norm.occupied ? 1 : 0,
@@ -101,6 +128,7 @@ function buildCacheKey(norm, frame) {
     norm.transitionBucket,
     norm.prevAvatarId,
     norm.prevStatus,
+    voKey,
     frame
   ].join('|');
 }
@@ -237,7 +265,7 @@ export function renderDeskSvg(deskSlot, frameIndex = 0) {
     norm.transitionPhase === 'incoming' ||
     norm.transitionPhase === 'entering' ||
     norm.transitionPhase === 'leaving';
-  const animated = ANIMATED_STATES.has(norm.status) || isTransitionAnimated;
+  const animated = ANIMATED_STATES.has(norm.status) || isTransitionAnimated || Boolean(norm.visitOverlay);
   const rawFrame = Math.trunc(Number(frameIndex) || 0);
   const frame = animated
     ? (((rawFrame % ANIMATION_FRAME_COUNT) + ANIMATION_FRAME_COUNT) % ANIMATION_FRAME_COUNT)
@@ -252,7 +280,7 @@ export function renderDeskSvg(deskSlot, frameIndex = 0) {
     ? { ...norm, occupied: true, status: norm.prevStatus, avatarId: norm.prevAvatarId }
     : norm;
   const baseRgba = getDeskArtRgba(artLookupNorm);
-  const emptyRgba = (isTransitionAnimated || norm.status === 'working' || norm.status === 'done')
+  const emptyRgba = (isTransitionAnimated || norm.status === 'working' || norm.status === 'done' || Boolean(norm.visitOverlay))
     ? getDeskArtRgba({ status: 'idle', occupied: false, pinned: false })
     : null;
   const artDataUrl = baseRgba ? null : getDeskArtDataUrl(norm);
@@ -262,6 +290,7 @@ export function renderDeskSvg(deskSlot, frameIndex = 0) {
     const composed = composeDeskPng(baseRgba, norm, theme, frame, {
       emptyRgba,
       transition: { phase: norm.transitionPhase, progress: norm.transitionProgress },
+      visitOverlay: norm.visitOverlay,
     });
     pngDataUrl = composed.dataUrl;
     const pixelRects = buildDeskPixelGridSvg(norm, frame);

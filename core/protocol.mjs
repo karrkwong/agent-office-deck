@@ -22,6 +22,8 @@ export const VALID_EVENTS = new Set([
   'turn_error',
   'session_end',
   'subagent_pending',
+  'visit_start',
+  'visit_end',
 ]);
 
 export const VALID_APPROVAL_HINTS = new Set(['none', 'maybe_approval', 'immediate']);
@@ -74,6 +76,7 @@ const TOOL_BADGE_EXACT = Object.freeze({
   agent: 'SUB',
   task: 'SUB',
   dispatch_agent: 'SUB',
+  send_message: 'MSG',
 });
 
 /**
@@ -168,6 +171,10 @@ function normalizeEventName(rawEvent) {
     case 'idle':
     case 'canceled':
       return 'session_end';
+    case 'visitstart':
+      return 'visit_start';
+    case 'visitend':
+      return 'visit_end';
     default:
       return 'turn_start';
   }
@@ -213,6 +220,10 @@ export function normalizeAgentEvent(raw) {
   const reason = String(input.reason ?? input.error ?? '').trim();
   const ts = Number(input.timestamp);
   const timestamp = Number.isFinite(ts) && ts > 0 ? ts : Date.now();
+  const targetAgentIdRaw = input.targetAgentId ?? input.targetConversationId ?? '';
+  const targetAgentId = String(targetAgentIdRaw).trim() || null;
+  const visitType = input.visitType === 'chat' ? 'chat' : (input.visitType === 'fetch' ? 'fetch' : '');
+  const targetLabel = String(input.targetLabel || '').trim();
 
   return {
     agentId,
@@ -227,5 +238,8 @@ export function normalizeAgentEvent(raw) {
     appName,
     reason,
     timestamp,
+    targetAgentId,
+    visitType,
+    targetLabel,
   };
 }

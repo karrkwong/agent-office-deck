@@ -11,10 +11,12 @@ import {
   HUB_HOST,
   HUB_PORT,
   STATE_FILE_PATH,
+  normalizeAgentEvent,
 } from './protocol.mjs';
 import { createSeatManager } from './seat-manager.mjs';
 import { createStateEngine } from './state-engine.mjs';
 import { createLoungeEngine } from './lounge-engine.mjs';
+import { createVisitEngine } from './visit-engine.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ROOT_DIR = path.resolve(__dirname, '..');
@@ -218,6 +220,7 @@ export function createOfficeHub(options = {}) {
   });
   const seatManager = createSeatManager({ config: initialConfig });
   const loungeEngine = createLoungeEngine();
+  const visitEngine = createVisitEngine();
 
   const fallbackRenderers = createFallbackRenderers();
   let activeRenderers = options.renderers ? { ...fallbackRenderers, ...options.renderers } : fallbackRenderers;
@@ -255,25 +258,40 @@ export function createOfficeHub(options = {}) {
   let simulationCounter = 0;
 
   function getSnapshot(now = Date.now()) {
-    const baseSnap = seatManager.buildSnapshot(stateEngine.getAgents(), now);
+    const agents = stateEngine.getAgents();
+    const baseSnap = seatManager.buildSnapshot(agents, now);
     const { loungeState, deskTransitions } = loungeEngine.sync(baseSnap.desks, now);
-    const desks = baseSnap.desks.map((d, idx) => ({
+    const desksWithTransition = baseSnap.desks.map((d, idx) => ({
       ...d,
       transition: deskTransitions[idx] || null,
+    }));
+    const visitRes = visitEngine.sync(desksWithTransition, now);
+    const desks = desksWithTransition.map((d, idx) => ({
+      ...d,
+      visitOverlay: visitRes.deskOverlays[idx] || null,
     }));
     return {
       ...baseSnap,
       desks,
       lounge: loungeState,
+      visits: visitRes.activeVisits,
     };
   }
 
   function stepLounge(now = Date.now()) {
-    const baseSnap = seatManager.buildSnapshot(stateEngine.getAgents(), now);
-    const { changed, loungeState } = loungeEngine.sync(baseSnap.desks, now);
+    const agents = stateEngine.getAgents();
+    const baseSnap = seatManager.buildSnapshot(agents, now);
+    const { changed, loungeState, deskTransitions } = loungeEngine.sync(baseSnap.desks, now);
+    const desksWithTransition = baseSnap.desks.map((d, idx) => ({
+      ...d,
+      transition: deskTransitions[idx] || null,
+    }));
+    const visitRes = visitEngine.sync(desksWithTransition, now);
     return {
-      changed,
-      hasTransitioning: Boolean(loungeState.hasTransitioning || loungeState.camera?.isMoving),
+      changed: changed || visitRes.changed,
+      hasTransitioning: Boolean(
+        loungeState.hasTransitioning || loungeState.camera?.isMoving || visitRes.hasActiveVisits
+      ),
     };
   }
 
@@ -298,6 +316,24 @@ export function createOfficeHub(options = {}) {
   }
 
   function ingestEvent(rawEvent) {
+    const ev = normalizeAgentEvent(rawEvent);
+    if (ev.event === 'visit_start') {
+      const agents = stateEngine.getAgents();
+      const baseSnap = seatManager.buildSnapshot(agents, ev.timestamp);
+      const { deskTransitions } = loungeEngine.sync(baseSnap.desks, ev.timestamp);
+      const desksWithTransition = baseSnap.desks.map((d, idx) => ({
+        ...d,
+        transition: deskTransitions[idx] || null,
+      }));
+      const started = visitEngine.startVisit(ev, desksWithTransition, ev.timestamp, agents);
+      if (started) emitUpdate();
+      return started;
+    }
+    if (ev.event === 'visit_end') {
+      const ended = visitEngine.endVisit(ev.agentId);
+      if (ended) emitUpdate();
+      return ended;
+    }
     const agent = stateEngine.ingestEvent(rawEvent);
     emitUpdate();
     return agent;
@@ -599,8 +635,110 @@ export function createOfficeHub(options = {}) {
         break;
       }
 
+      case 'visit': {
+        visitEngine.clear();
+        stateEngine.clearAll();
+        seatManager.setPage(0);
+        seatManager.setFilter('all');
+        stateEngine.ingestEvent(
+          {
+            agentId: 'sim-agy-main',
+            source: 'antigravity',
+            kind: 'main',
+            role: 'Coordinator',
+            displayName: 'AGY Main',
+            event: 'tool_start',
+            toolName: 'read_file',
+            approvalHint: 'none',
+            appName: 'Antigravity',
+            timestamp: now - 4000,
+          },
+          { skipPersist: true }
+        );
+        stateEngine.persistState({ skipIngest: true });
+        const agents = stateEngine.getAgents();
+        const baseSnap = seatManager.buildSnapshot(agents, now);
+        loungeEngine.sync(baseSnap.desks, now - 3500);
+        loungeEngine.sync(baseSnap.desks, now - 1600);
+        const { deskTransitions } = loungeEngine.sync(baseSnap.desks, now);
+        const desks = baseSnap.desks.map((d, idx) => ({
+          ...d,
+          transition: deskTransitions[idx] || null,
+        }));
+        visitEngine.startVisit(
+          {
+            agentId: 'sim-agy-main',
+            targetAgentId: '3f9a1b2c-0000-0000-0000-000000000000',
+            visitType: 'fetch',
+            targetLabel: 'AGY-3F9A',
+          },
+          desks,
+          now,
+          agents
+        );
+        break;
+      }
+
+      case 'visit_chat': {
+        visitEngine.clear();
+        stateEngine.clearAll();
+        seatManager.setPage(0);
+        seatManager.setFilter('all');
+        const chatAgents = [
+          {
+            agentId: 'sim-agy-main',
+            source: 'antigravity',
+            kind: 'main',
+            role: 'Coordinator',
+            displayName: 'AGY Main',
+            event: 'tool_start',
+            toolName: 'send_message',
+            approvalHint: 'none',
+            appName: 'Antigravity',
+            timestamp: now - 4500,
+          },
+          {
+            agentId: 'sim-agy-sub',
+            source: 'antigravity',
+            kind: 'subagent',
+            parentId: 'sim-agy-main',
+            role: 'Reviewer',
+            displayName: 'Reviewer',
+            event: 'tool_start',
+            toolName: 'read_file',
+            approvalHint: 'none',
+            appName: 'Antigravity',
+            timestamp: now - 4000,
+          },
+        ];
+        for (const ev of chatAgents) stateEngine.ingestEvent(ev, { skipPersist: true });
+        stateEngine.persistState({ skipIngest: true });
+        const agents = stateEngine.getAgents();
+        const baseSnap = seatManager.buildSnapshot(agents, now);
+        loungeEngine.sync(baseSnap.desks, now - 3500);
+        loungeEngine.sync(baseSnap.desks, now - 1600);
+        const { deskTransitions } = loungeEngine.sync(baseSnap.desks, now);
+        const desks = baseSnap.desks.map((d, idx) => ({
+          ...d,
+          transition: deskTransitions[idx] || null,
+        }));
+        visitEngine.startVisit(
+          {
+            agentId: 'sim-agy-main',
+            targetAgentId: 'sim-agy-sub',
+            visitType: 'chat',
+            targetLabel: 'Reviewer',
+          },
+          desks,
+          now,
+          agents
+        );
+        break;
+      }
+
       case 'clear':
       default: {
+        visitEngine.clear();
         stateEngine.clearAll();
         seatManager.setPage(0);
         seatManager.setFilter('all');

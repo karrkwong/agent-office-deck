@@ -516,3 +516,34 @@ test('renderBannerSvg slices 458x196 lounge viewport distinctly across camera.x 
   assertValidDataUrl(viewDoor, 458, 196);
   assert.notEqual(viewCafe.dataUrl, viewDoor.dataUrl);
 });
+
+test('renderDeskSvg renders all cross-desk visit overlays as valid 200x200 PNGs', () => {
+  clearDeskRenderCache();
+
+  const overlayCases = [
+    { role: 'source_leave', progress: 0.5, facingRight: true, visitorAvatarId: 0, targetSlot: 3, visitType: 'fetch' },
+    { role: 'source_away', progress: 0, facingRight: true, visitorAvatarId: 0, targetSlot: 3, visitType: 'fetch' },
+    { role: 'relay_walk', progress: 0.5, facingRight: false, visitorAvatarId: 0, targetSlot: 0, visitType: 'fetch', carryingDoc: true },
+    { role: 'target_visit', progress: 0.8, facingRight: false, visitorAvatarId: 0, targetSlot: 3, visitType: 'fetch', isArchive: true, targetLabel: 'AGY-3F9A' },
+    { role: 'target_visit', progress: 0.4, facingRight: false, visitorAvatarId: 0, targetSlot: 1, visitType: 'chat', isArchive: false },
+    { role: 'source_return', progress: 0.5, facingRight: false, visitorAvatarId: 0, targetSlot: 3, visitType: 'fetch', carryingDoc: true },
+  ];
+
+  const seenUrls = new Set();
+  for (const visitOverlay of overlayCases) {
+    const isEmptySlot = visitOverlay.role === 'relay_walk' || visitOverlay.isArchive;
+    const res = renderDeskSvg(
+      makeDeskSlot({
+        occupied: !isEmptySlot,
+        status: isEmptySlot ? 'idle' : 'working',
+        displayName: isEmptySlot ? '' : 'Main',
+        visitOverlay,
+      }),
+      2
+    );
+    assert.equal(res.animated, true);
+    assertValidDataUrl(res, 200, 200);
+    seenUrls.add(res.dataUrl);
+  }
+  assert.equal(seenUrls.size, overlayCases.length);
+});

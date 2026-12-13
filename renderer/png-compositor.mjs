@@ -617,12 +617,27 @@ function blitEmployeeCutout(dstRgba, empRgba, emptyRgba, w, h, dx, dy, alphaFrac
   }
 }
 
-function drawDeskWalkingEmployee(rgba, w, h, cx, feetY, avatarId, facingRight, walkStep, alphaFrac) {
+function drawPixelDocumentFolder(rgba, w, h, x, y, frame = 0, alphaFrac = 1) {
+  const a = Math.max(0, Math.min(255, Math.round(alphaFrac * 255)));
+  if (a < 8) return;
+  const rx = Math.round(x);
+  const ry = Math.round(y);
+  // Subtle golden aura + crisp 16x13 pixel document folder
+  fillRect(rgba, w, h, rx + 1, ry, 6, 3, '#d97706', a);
+  fillRect(rgba, w, h, rx, ry + 2, 16, 11, '#78350f', a);
+  fillRect(rgba, w, h, rx + 4, ry + 1, 10, 4, '#f8fafc', a);
+  fillRect(rgba, w, h, rx + 1, ry + 4, 14, 8, frame % 2 === 0 ? '#fbbf24' : '#fde047', a);
+  fillRect(rgba, w, h, rx + 2, ry + 7, 12, 1, '#f59e0b', a);
+}
+
+function drawDeskWalkingEmployee(rgba, w, h, cx, feetY, avatarId, facingRight, walkStep, alphaFrac, opts = {}) {
   const alpha = Math.max(0, Math.min(255, Math.round(alphaFrac * 255)));
   if (alpha < 6) return;
   const pal = CANONICAL_DESK_PERSONAS[Math.abs(Math.trunc(Number(avatarId) || 0)) % CANONICAL_DESK_PERSONAS.length];
-  const bob = walkStep % 2 === 1 ? -2 : 0;
-  const step = ((walkStep % 4) + 4) % 4;
+  const standing = Boolean(opts.standing);
+  const gestureFrame = Number(opts.gestureFrame) || 0;
+  const bob = !standing && walkStep % 2 === 1 ? -2 : 0;
+  const step = standing ? 1 : (((walkStep % 4) + 4) % 4);
   const fillA = (x, y, rw, rh, hex, mult = 1) =>
     fillRect(rgba, w, h, Math.round(x), Math.round(y), rw, rh, hex, Math.round(alpha * mult));
 
@@ -630,8 +645,8 @@ function drawDeskWalkingEmployee(rgba, w, h, cx, feetY, avatarId, facingRight, w
   fillA(cx - 14, feetY - 3, 28, 5, '#05080f', 0.45);
 
   const by = feetY + bob;
-  const lStep = step === 0 ? -2 : (step === 2 ? 1 : 0);
-  const rStep = step === 2 ? -2 : (step === 0 ? 1 : 0);
+  const lStep = standing ? 0 : (step === 0 ? -2 : (step === 2 ? 1 : 0));
+  const rStep = standing ? 0 : (step === 2 ? -2 : (step === 0 ? 1 : 0));
 
   // Dark 1px outlined legs & sneakers (by - 15 .. by)
   fillA(cx - 8, by - 15 + lStep, 6, 13, '#141c2b');
@@ -659,9 +674,9 @@ function drawDeskWalkingEmployee(rgba, w, h, cx, feetY, avatarId, facingRight, w
     fillA(cx - 4, by - 32, 8, 2, pal.trim);
   }
 
-  // Outlined swinging sleeves & hands
-  const lArmDy = step === 0 ? 2 : (step === 2 ? -2 : 0);
-  const rArmDy = step === 2 ? 2 : (step === 0 ? -2 : 0);
+  // Outlined swinging or gesturing sleeves & hands
+  const lArmDy = standing ? (!opts.carryingDoc && !facingRight && gestureFrame % 4 < 2 ? -3 : 0) : (step === 0 ? 2 : (step === 2 ? -2 : 0));
+  const rArmDy = standing ? (!opts.carryingDoc && facingRight && gestureFrame % 4 < 2 ? -3 : 0) : (step === 2 ? 2 : (step === 0 ? -2 : 0));
   fillA(cx - 14, by - 33 + lArmDy, 5, 14, '#141c2b');
   fillA(cx - 13, by - 32 + lArmDy, 3, 9, pal.sleeve);
   fillA(cx - 13, by - 23 + lArmDy, 3, 3, pal.skin);
@@ -669,6 +684,11 @@ function drawDeskWalkingEmployee(rgba, w, h, cx, feetY, avatarId, facingRight, w
   fillA(cx + 9, by - 33 + rArmDy, 5, 14, '#141c2b');
   fillA(cx + 10, by - 32 + rArmDy, 3, 9, pal.sleeve);
   fillA(cx + 10, by - 23 + rArmDy, 3, 3, pal.skin);
+
+  if (opts.carryingDoc) {
+    const docX = facingRight ? cx + 4 : cx - 20;
+    drawPixelDocumentFolder(rgba, w, h, docX, by - 28, gestureFrame, alphaFrac);
+  }
 
   // Real extracted transparent AI-art head (36x34) anchored cleanly onto shoulders
   const head = getPersonaHeadRgba(avatarId, 'lg');
@@ -961,9 +981,12 @@ export function composeDeskPng(baseRgba, norm, theme, frame, options = {}) {
   const tPhase = transition?.phase || 'seated';
   const tProg = Math.max(0, Math.min(1, Number(transition?.progress) || 0));
   const emptyRgba = options.emptyRgba || null;
+  const vo = options.visitOverlay || null;
+  const voRole = vo?.role || '';
+  const voProg = Math.max(0, Math.min(1, Number(vo?.progress) || 0));
 
   let artDy = 0;
-  if (tPhase === 'seated') {
+  if (tPhase === 'seated' && !voRole) {
     if (norm.status === 'approval') {
       artDy = [0, -2, -3, -2, 0, -1, -2, -1][frame];
     } else if (norm.status === 'error') {
@@ -972,7 +995,15 @@ export function composeDeskPng(baseRgba, norm, theme, frame, options = {}) {
   }
 
   let lightT = 1;
-  if (tPhase === 'empty' || (tPhase === 'seated' && norm.status === 'idle')) {
+  if (voRole === 'source_leave' || voRole === 'source_away' || voRole === 'source_return') {
+    lightT = 0.86;
+  } else if (voRole === 'relay_walk') {
+    lightT = 0.30;
+  } else if (voRole === 'archive_standby') {
+    lightT = 0.78;
+  } else if (voRole === 'target_visit' && vo.isArchive) {
+    lightT = 1.0;
+  } else if (tPhase === 'empty' || (tPhase === 'seated' && norm.status === 'idle')) {
     lightT = 0;
   } else if (tPhase === 'incoming') {
     lightT = 0.25;
@@ -982,7 +1013,42 @@ export function composeDeskPng(baseRgba, norm, theme, frame, options = {}) {
     lightT = 1 - tProg;
   }
 
-  if (tPhase === 'incoming' && emptyRgba) {
+  if (voRole && emptyRgba && (voRole !== 'target_visit' || vo.isArchive)) {
+    copyShiftedRgba(rgba, emptyRgba, w, h, 0);
+    if (voRole === 'source_leave') {
+      const dir = vo.facingRight ? 1 : -1;
+      const standT = Math.min(1, voProg / 0.34);
+      const cutoutDx = Math.round(dir * standT * 12);
+      const cutoutDy = Math.round(-standT * 14);
+      const cutoutAlpha = voProg < 0.20 ? 1 : (voProg < 0.36 ? 1 - (voProg - 0.20) / 0.16 : 0);
+      const walkAlpha = voProg < 0.18 ? 0 : (voProg < 0.34 ? (voProg - 0.18) / 0.16 : 1);
+      const walkT = Math.max(0, (voProg - 0.30) / 0.70);
+      const cx = vo.facingRight ? Math.round(132 + walkT * 84) : Math.round(132 - walkT * 148);
+      const feetY = Math.round(140 + walkT * 12);
+      const walkStep = Math.floor(walkT * 8);
+      blitEmployeeCutout(rgba, baseRgba, emptyRgba, w, h, cutoutDx, cutoutDy, cutoutAlpha);
+      drawDeskWalkingEmployee(rgba, w, h, cx, feetY, vo.visitorAvatarId, vo.facingRight, walkStep, walkAlpha, {
+        gestureFrame: frame,
+      });
+    } else if (voRole === 'source_return') {
+      const walkT = Math.min(1, voProg / 0.70);
+      const startX = vo.facingRight ? -16 : 216;
+      const cx = Math.round(startX + (132 - startX) * walkT);
+      const feetY = Math.round(152 - walkT * 12);
+      const walkStep = Math.floor(walkT * 8);
+      const walkAlpha = voProg < 0.64 ? 1 : (voProg < 0.80 ? 1 - (voProg - 0.64) / 0.16 : 0);
+      const sitAlpha = voProg < 0.64 ? 0 : (voProg < 0.80 ? (voProg - 0.64) / 0.16 : 1);
+      const sitT = voProg <= 0.64 ? 0 : (voProg - 0.64) / 0.36;
+      const dir = vo.facingRight ? -1 : 1;
+      const cutoutDx = Math.round((1 - sitT) * dir * 12);
+      const cutoutDy = Math.round(-(1 - sitT) * 14);
+      drawDeskWalkingEmployee(rgba, w, h, cx, feetY, vo.visitorAvatarId, vo.facingRight, walkStep, walkAlpha, {
+        carryingDoc: vo.carryingDoc,
+        gestureFrame: frame,
+      });
+      blitEmployeeCutout(rgba, baseRgba, emptyRgba, w, h, cutoutDx, cutoutDy, sitAlpha);
+    }
+  } else if (tPhase === 'incoming' && emptyRgba) {
     copyShiftedRgba(rgba, emptyRgba, w, h, 0);
   } else if (tPhase === 'leaving' && emptyRgba) {
     copyShiftedRgba(rgba, emptyRgba, w, h, 0);
@@ -1019,10 +1085,12 @@ export function composeDeskPng(baseRgba, norm, theme, frame, options = {}) {
 
   // Animated typing hands & live monitor code during steady working state,
   // or playful waiting activities during done interval
-  if (tPhase === 'seated' && norm.status === 'working') {
-    animateWorkingHandsAndScreen(rgba, baseRgba, emptyRgba, w, h, frame, norm.avatarId);
-  } else if (tPhase === 'seated' && norm.status === 'done') {
-    animateDoneWaiting(rgba, baseRgba, emptyRgba, w, h, frame, norm);
+  if (tPhase === 'seated' && (!voRole || (voRole === 'target_visit' && !vo.isArchive))) {
+    if (norm.status === 'working') {
+      animateWorkingHandsAndScreen(rgba, baseRgba, emptyRgba, w, h, frame, norm.avatarId);
+    } else if (norm.status === 'done') {
+      animateDoneWaiting(rgba, baseRgba, emptyRgba, w, h, frame, norm);
+    }
   }
 
   // Room brightness & lamp contrast: dark restful idle vs illuminated active workspace
@@ -1045,6 +1113,45 @@ export function composeDeskPng(baseRgba, norm, theme, frame, options = {}) {
       addRadialLight(rgba, w, h, 42, 72, 16, 16, '#fef08a', 0.40 * lightT);
       addRadialLight(rgba, w, h, 52, 88, 42, 28, '#fde047', 0.32 * lightT);
       addRadialLight(rgba, w, h, 104, 72, 92, 74, '#fffbeb', 0.12 * lightT);
+    }
+  }
+
+  if (voRole === 'source_away') {
+    addRadialLight(rgba, w, h, 84, 74, 24, 22, '#38bdf8', frame % 2 === 0 ? 0.24 : 0.14);
+  } else if (voRole === 'relay_walk') {
+    const rx = vo.facingRight ? Math.round(-16 + voProg * 232) : Math.round(216 - voProg * 232);
+    addRadialLight(rgba, w, h, rx, 148, 30, 14, vo.carryingDoc ? '#fbbf24' : '#38bdf8', 0.22);
+    drawDeskWalkingEmployee(rgba, w, h, rx, 152, vo.visitorAvatarId, vo.facingRight, Math.floor(voProg * 10), 1, {
+      carryingDoc: vo.carryingDoc,
+      gestureFrame: frame,
+    });
+  } else if (voRole === 'archive_standby') {
+    addRadialLight(rgba, w, h, 84, 74, 26, 24, '#fbbf24', frame % 2 === 0 ? 0.32 : 0.18);
+    drawPixelDocumentFolder(rgba, w, h, 90, 92, frame);
+  } else if (voRole === 'target_visit') {
+    if (vo.isArchive) {
+      addRadialLight(rgba, w, h, 84, 74, 28, 26, '#fbbf24', frame % 2 === 0 ? 0.34 : 0.20);
+    }
+    const handedOver = vo.visitType === 'fetch' && voProg > 0.70;
+    if (vo.visitType === 'fetch' && !handedOver) {
+      const fT = Math.min(1, voProg / 0.70);
+      const fx = Math.round(90 + (142 - 90) * fT);
+      const fy = Math.round(92 + (116 - 92) * fT - Math.sin(fT * Math.PI) * 18);
+      drawPixelDocumentFolder(rgba, w, h, fx, fy, frame);
+    }
+    drawDeskWalkingEmployee(rgba, w, h, 160, 150, vo.visitorAvatarId, false, 0, 1, {
+      standing: true,
+      carryingDoc: handedOver,
+      gestureFrame: frame,
+    });
+    if (vo.visitType === 'chat') {
+      if (frame < 4) {
+        drawRoundedRect(rgba, w, h, 76, 24, 38, 18, 5, '#f8fafc', 240, '#38bdf8', 2);
+        drawBitmapText(rgba, w, h, frame % 2 === 0 ? '...' : 'OK', 95, 29, 1, '#0284c7', 'center');
+      } else {
+        drawRoundedRect(rgba, w, h, 134, 46, 38, 18, 5, '#f8fafc', 240, '#a855f7', 2);
+        drawBitmapText(rgba, w, h, frame % 2 === 0 ? '!?' : 'HI', 153, 51, 1, '#9333ea', 'center');
+      }
     }
   }
 
@@ -1089,7 +1196,16 @@ export function composeDeskPng(baseRgba, norm, theme, frame, options = {}) {
   // Outer rounded state border
   let borderColor = theme.border;
   let borderWidth = 2.5;
-  if (tPhase === 'incoming') {
+  if (voRole === 'relay_walk') {
+    borderColor = vo.carryingDoc ? '#fbbf24' : WORKING_LED_RAMP[frame];
+    borderWidth = 3;
+  } else if (voRole === 'archive_standby' || (voRole === 'target_visit' && vo.isArchive)) {
+    borderColor = frame % 4 < 2 ? '#f59e0b' : '#38bdf8';
+    borderWidth = 3.5;
+  } else if (voRole === 'target_visit' && !vo.isArchive) {
+    borderColor = vo.visitType === 'chat' ? '#a855f7' : '#fbbf24';
+    borderWidth = 3.5;
+  } else if (tPhase === 'incoming') {
     borderColor = WORKING_LED_RAMP[frame];
     borderWidth = 3;
   } else if (tPhase === 'leaving') {
@@ -1109,8 +1225,45 @@ export function composeDeskPng(baseRgba, norm, theme, frame, options = {}) {
   }
   drawRoundedRect(rgba, w, h, 0, 0, w, h, 10, null, 0, borderColor, Math.ceil(borderWidth));
 
-  // Top-left badge (toolBadge or PIN)
-  if (tPhase !== 'leaving' && norm.toolBadge && (norm.status === 'approval' || norm.status === 'working')) {
+  // Top-left badge (visit badge, toolBadge, or PIN)
+  if (voRole) {
+    let badgeText = '';
+    let badgeBg = '#0c4a6e';
+    let badgeBorder = '#38bdf8';
+    let badgeFg = '#e0f2fe';
+    if (voRole === 'source_leave') {
+      badgeText = `>D${vo.targetSlot + 1}`;
+    } else if (voRole === 'source_away') {
+      badgeText = `AT D${vo.targetSlot + 1}`;
+    } else if (voRole === 'source_return') {
+      badgeText = 'BACK';
+      badgeBg = '#065f46';
+      badgeBorder = '#34d399';
+      badgeFg = '#d1fae5';
+    } else if (voRole === 'relay_walk') {
+      badgeText = vo.carryingDoc ? 'DOCS' : 'WALK';
+      if (vo.carryingDoc) {
+        badgeBg = '#78350f';
+        badgeBorder = '#fbbf24';
+        badgeFg = '#fef08a';
+      }
+    } else if (voRole === 'archive_standby' || (voRole === 'target_visit' && vo.visitType === 'fetch')) {
+      badgeText = 'DOCS';
+      badgeBg = '#78350f';
+      badgeBorder = '#fbbf24';
+      badgeFg = '#fef08a';
+    } else if (voRole === 'target_visit' && vo.visitType === 'chat') {
+      badgeText = 'CHAT';
+      badgeBg = '#581c87';
+      badgeBorder = '#c084fc';
+      badgeFg = '#f3e8ff';
+    }
+    if (badgeText) {
+      const bw = Math.max(44, badgeText.length * 12 + 12);
+      drawRoundedRect(rgba, w, h, 8, 8, bw, 22, 5, badgeBg, 245, badgeBorder, 2);
+      drawBitmapText(rgba, w, h, badgeText, 8 + bw / 2, 12, 2, badgeFg, 'center');
+    }
+  } else if (tPhase !== 'leaving' && norm.toolBadge && (norm.status === 'approval' || norm.status === 'working')) {
     const label = truncateLabel(norm.toolBadge, 5).toUpperCase();
     const isApproval = norm.status === 'approval';
     const bg = isApproval ? APPROVAL_BG_RAMP[frame] : '#0c4a6e';
@@ -1136,13 +1289,16 @@ export function composeDeskPng(baseRgba, norm, theme, frame, options = {}) {
   }
 
   // Bottom nameplate pill
-  const showActiveInfo = tPhase !== 'leaving' && (norm.occupied || norm.pinned);
+  const isArchiveView = voRole === 'archive_standby' || (voRole === 'target_visit' && vo.isArchive);
+  const showActiveInfo = isArchiveView || (tPhase !== 'leaving' && (norm.occupied || norm.pinned));
   const isEmpty = !showActiveInfo;
   const fallbackName = isEmpty ? `DESK ${norm.slotIndex + 1}` : (norm.role || `AGENT ${norm.slotIndex + 1}`);
-  const label = truncateLabel(showActiveInfo ? (norm.displayName || fallbackName) : fallbackName, 12);
+  const rawLabel = isArchiveView ? (vo.targetLabel || 'ARCHIVE') : (showActiveInfo ? (norm.displayName || fallbackName) : fallbackName);
+  const label = truncateLabel(rawLabel, 12);
 
   let dotColor = theme.lamp;
-  if (tPhase === 'incoming') dotColor = WORKING_LED_RAMP[frame];
+  if (isArchiveView) dotColor = '#fbbf24';
+  else if (tPhase === 'incoming') dotColor = WORKING_LED_RAMP[frame];
   else if (tPhase === 'leaving') dotColor = '#475569';
   else if (norm.status === 'approval') dotColor = APPROVAL_ACCENT_RAMP[frame];
   else if (norm.status === 'working') dotColor = WORKING_LAMP_RAMP[frame];
@@ -1150,15 +1306,17 @@ export function composeDeskPng(baseRgba, norm, theme, frame, options = {}) {
   else if (isEmpty) dotColor = '#475569';
 
   const pillBg = isEmpty ? '#0b1017' : OFFICE_COLORS.nameplateBg;
-  const pillBorder = tPhase === 'incoming'
-    ? WORKING_LED_RAMP[frame]
-    : (norm.status === 'approval' && showActiveInfo
-      ? APPROVAL_BORDER_RAMP[frame]
-      : (isEmpty ? '#1e293b' : theme.border));
+  const pillBorder = isArchiveView
+    ? '#f59e0b'
+    : (tPhase === 'incoming'
+      ? WORKING_LED_RAMP[frame]
+      : (norm.status === 'approval' && showActiveInfo
+        ? APPROVAL_BORDER_RAMP[frame]
+        : (isEmpty ? '#1e293b' : theme.border)));
   const textColor = isEmpty ? OFFICE_COLORS.textDim : OFFICE_COLORS.textPrimary;
 
   drawRoundedRect(rgba, w, h, 10, 164, 180, 28, 7, pillBg, 236, pillBorder, 2);
-  if (showActiveInfo) {
+  if (showActiveInfo && !isArchiveView) {
     const pal = getAvatarPalette(norm.avatarId);
     strokeCircle(rgba, w, h, 23, 178, 6.5, 1.5, pal.shirt, 220);
   }

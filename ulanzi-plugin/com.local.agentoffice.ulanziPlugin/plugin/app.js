@@ -189,7 +189,9 @@ function computeStructuralKey(inst, snapshot) {
     case ACTION_DESK: {
       const slotIdx = resolveDeskSlot(inst.settings, inst.key);
       const d = snapshot?.desks?.[slotIdx] || {};
-      return `${slotIdx}|${d.occupied ? 1 : 0}|${d.status || 'idle'}|${d.displayName || ''}|${d.toolBadge || ''}|${d.avatarId ?? 0}|${d.transition?.phase || ''}`;
+      const vo = d.visitOverlay;
+      const voKey = vo ? `${vo.role}|${Math.floor((vo.progress || 0) * 12)}|${vo.targetSlot ?? ''}` : '';
+      return `${slotIdx}|${d.occupied ? 1 : 0}|${d.status || 'idle'}|${d.displayName || ''}|${d.toolBadge || ''}|${d.avatarId ?? 0}|${d.transition?.phase || ''}|${voKey}`;
     }
     case ACTION_BANNER: {
       const c = snapshot?.counts || {};
@@ -225,6 +227,7 @@ function resolveMinPushIntervalMs(inst, snapshot) {
     case ACTION_DESK: {
       const slotIdx = resolveDeskSlot(inst.settings, inst.key);
       const d = snapshot?.desks?.[slotIdx];
+      if (d?.visitOverlay) return 180;
       const tPhase = d?.transition?.phase || '';
       if (tPhase === 'entering' || tPhase === 'leaving') return 200;
       if (d && (d.status === 'working' || d.status === 'approval' || d.status === 'error' || tPhase === 'incoming')) {

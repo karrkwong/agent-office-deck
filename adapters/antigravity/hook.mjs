@@ -13,6 +13,52 @@ export const HUB_TIMEOUT_MS = 220;
 
 const MAYBE_APPROVAL_TOOLS = new Set(['run_command', 'write_file', 'edit_file']);
 
+export function extractOtherBrainConvId(args, selfConvId) {
+  if (!args) return null;
+  let text = '';
+  if (typeof args === 'string') {
+    text = args;
+  } else {
+    try {
+      text = JSON.stringify(args);
+    } catch {
+      return null;
+    }
+  }
+  const selfLower = String(selfConvId || '').trim().toLowerCase();
+  const patterns = [
+    /brain\/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})/gi,
+    /conversation:\/\/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})/gi,
+  ];
+  for (const re of patterns) {
+    let m;
+    while ((m = re.exec(text)) !== null) {
+      const candidate = m[1];
+      if (candidate && candidate.toLowerCase() !== selfLower) {
+        return candidate;
+      }
+    }
+  }
+  return null;
+}
+
+export function extractSendMessageRecipient(args, selfConvId) {
+  if (!args) return null;
+  let obj = args;
+  if (typeof obj === 'string') {
+    try {
+      obj = JSON.parse(obj);
+    } catch {
+      return null;
+    }
+  }
+  if (!obj || typeof obj !== 'object') return null;
+  const recipient = String(obj.Recipient ?? obj.recipient ?? '').trim();
+  if (!recipient) return null;
+  if (recipient.toLowerCase() === String(selfConvId || '').trim().toLowerCase()) return null;
+  return recipient;
+}
+
 function isMainModule(metaUrl) {
   if (!process.argv[1]) return false;
   try {
@@ -65,7 +111,7 @@ export function writeFallbackState(events, stateFilePath = DEFAULT_STATE_FILE) {
 
   for (const evt of events) {
     state.pendingEvents.push(evt);
-    if (evt.event !== 'subagent_pending' && evt.agentId) {
+    if (evt.event !== 'subagent_pending' && evt.event !== 'visit_start' && evt.event !== 'visit_end' && evt.agentId) {
       const nextStatus = deriveFallbackStatus(evt);
       if (nextStatus === 'idle') {
         delete state.conversations[evt.agentId];
@@ -221,10 +267,46 @@ export function buildAntigravityEvents(payload, options = {}) {
         reason: spec.typeName || '',
         timestamp: now,
       }));
+      const firstSpec = pendingSpecs[0];
+      events.push({
+        ...base,
+        event: 'visit_start',
+        toolName: 'invoke_subagent',
+        approvalHint: 'none',
+        reason: 'invoke_subagent',
+        targetAgentId: '__next_subagent__',
+        visitType: 'chat',
+        targetLabel: firstSpec.role || firstSpec.typeName || 'Subagent',
+      });
       events.push({
         ...base,
         event: 'tool_start',
         toolName: 'invoke_subagent',
+        approvalHint: 'none',
+        reason: '',
+      });
+      return events;
+    }
+
+    if (toolName === 'send_message') {
+      const recipient = extractSendMessageRecipient(input.toolCall?.args, convId);
+      const events = [];
+      if (recipient) {
+        events.push({
+          ...base,
+          event: 'visit_start',
+          toolName: 'send_message',
+          approvalHint: 'none',
+          reason: 'send_message',
+          targetAgentId: recipient,
+          visitType: 'chat',
+          targetLabel: `AGY-${recipient.slice(0, 4)}`,
+        });
+      }
+      events.push({
+        ...base,
+        event: 'tool_start',
+        toolName: 'send_message',
         approvalHint: 'none',
         reason: '',
       });
@@ -241,23 +323,40 @@ export function buildAntigravityEvents(payload, options = {}) {
       }];
     }
 
+    const otherConvId = extractOtherBrainConvId(input.toolCall?.args, convId);
+    const events = [];
+    if (otherConvId) {
+      events.push({
+        ...base,
+        event: 'visit_start',
+        toolName,
+        approvalHint: 'none',
+        reason: 'cross_conv_read',
+        targetAgentId: otherConvId,
+        visitType: 'fetch',
+        targetLabel: `AGY-${otherConvId.slice(0, 4)}`,
+      });
+    }
+
     if (MAYBE_APPROVAL_TOOLS.has(toolName)) {
-      return [{
+      events.push({
         ...base,
         event: 'tool_start',
         toolName,
         approvalHint: 'maybe_approval',
         reason: '',
-      }];
+      });
+      return events;
     }
 
-    return [{
+    events.push({
       ...base,
       event: 'tool_start',
       toolName,
       approvalHint: 'none',
       reason: '',
-    }];
+    });
+    return events;
   }
 
   if (hookEventName === 'PostToolUse') {

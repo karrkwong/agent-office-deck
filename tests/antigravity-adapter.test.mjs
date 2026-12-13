@@ -197,12 +197,15 @@ test('antigravity hook maps all lifecycle events, subagent hints, approvals, and
       },
       { resolveSubagent: false, now: 1003 }
     );
-    assert.equal(preSub.length, 2);
+    assert.equal(preSub.length, 3);
     assert.equal(preSub[0].event, 'subagent_pending');
     assert.equal(preSub[0].role, 'Code Auditor');
     assert.equal(preSub[0].parentId, parentId);
-    assert.equal(preSub[1].event, 'tool_start');
-    assert.equal(preSub[1].toolName, 'invoke_subagent');
+    assert.equal(preSub[1].event, 'visit_start');
+    assert.equal(preSub[1].visitType, 'chat');
+    assert.equal(preSub[1].targetAgentId, '__next_subagent__');
+    assert.equal(preSub[2].event, 'tool_start');
+    assert.equal(preSub[2].toolName, 'invoke_subagent');
 
     // Child subagent resolved from transcript
     const childEvent = buildAntigravityEvents(
@@ -516,4 +519,60 @@ test('install-antigravity-hook and install-claude-hook support dry-run, backup, 
   } finally {
     fs.rmSync(tmp, { recursive: true, force: true });
   }
+});
+
+test('antigravity hook detects cross-conversation reads and send_message while ignoring self UUID', () => {
+  const selfId = '11111111-1111-1111-1111-111111111111';
+  const otherId = 'aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee';
+
+  // Reading file from another conversation brain dir -> visit_start (fetch) + tool_start
+  const crossRead = buildAntigravityEvents(
+    {
+      hookEventName: 'PreToolUse',
+      conversationId: selfId,
+      toolCall: {
+        name: 'read_file',
+        args: { Path: `/Users/demo/.gemini/antigravity/brain/${otherId}/scratch/notes.md` },
+      },
+    },
+    { resolveSubagent: false, now: 2000 }
+  );
+  assert.equal(crossRead.length, 2);
+  assert.equal(crossRead[0].event, 'visit_start');
+  assert.equal(crossRead[0].visitType, 'fetch');
+  assert.equal(crossRead[0].targetAgentId, otherId);
+  assert.equal(crossRead[1].event, 'tool_start');
+
+  // Reading file inside own brain dir -> no visit_start
+  const selfRead = buildAntigravityEvents(
+    {
+      hookEventName: 'PreToolUse',
+      conversationId: selfId,
+      toolCall: {
+        name: 'read_file',
+        args: { Path: `/Users/demo/.gemini/antigravity/brain/${selfId}/scratch/self.md` },
+      },
+    },
+    { resolveSubagent: false, now: 2001 }
+  );
+  assert.equal(selfRead.length, 1);
+  assert.equal(selfRead[0].event, 'tool_start');
+
+  // send_message to peer conversation -> visit_start (chat) + tool_start
+  const msgEv = buildAntigravityEvents(
+    {
+      hookEventName: 'PreToolUse',
+      conversationId: selfId,
+      toolCall: {
+        name: 'send_message',
+        args: { Recipient: otherId, Message: 'Please review patch' },
+      },
+    },
+    { resolveSubagent: false, now: 2002 }
+  );
+  assert.equal(msgEv.length, 2);
+  assert.equal(msgEv[0].event, 'visit_start');
+  assert.equal(msgEv[0].visitType, 'chat');
+  assert.equal(msgEv[0].targetAgentId, otherId);
+  assert.equal(msgEv[1].toolName, 'send_message');
 });

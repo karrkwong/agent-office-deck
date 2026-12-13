@@ -147,6 +147,10 @@ export class StateEngine {
       return null;
     }
 
+    if (ev.event === 'visit_start' || ev.event === 'visit_end') {
+      return null;
+    }
+
     if (ev.event === 'session_end') {
       const existed = this.agents.delete(ev.agentId);
       if (existed && !opts.skipPersist) this.persistState();
