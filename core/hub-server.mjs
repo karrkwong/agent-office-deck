@@ -17,6 +17,7 @@ import { createSeatManager } from './seat-manager.mjs';
 import { createStateEngine } from './state-engine.mjs';
 import { createLoungeEngine } from './lounge-engine.mjs';
 import { createVisitEngine } from './visit-engine.mjs';
+import { createGeminiDesktopWatcher } from '../adapters/gemini-desktop/watcher.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ROOT_DIR = path.resolve(__dirname, '..');
@@ -256,6 +257,15 @@ export function createOfficeHub(options = {}) {
   let tickTimer = null;
   let boundPort = port;
   let simulationCounter = 0;
+
+  const geminiWatcher =
+    options.enableGeminiDesktopWatcher === false
+      ? null
+      : createGeminiDesktopWatcher({
+          onEvent: (ev) => ingestEvent(ev),
+          enabled: () => Boolean(stateEngine.getConfig()?.geminiDesktopWatch !== false),
+          ...(options.geminiLogDir !== undefined ? { logDir: options.geminiLogDir } : {}),
+        });
 
   function getSnapshot(now = Date.now()) {
     const agents = stateEngine.getAgents();
@@ -1146,10 +1156,13 @@ export function createOfficeHub(options = {}) {
       if (typeof tickTimer.unref === 'function') tickTimer.unref();
     }
 
+    geminiWatcher?.start?.();
+
     return { host, port: boundPort };
   }
 
   async function stop() {
+    geminiWatcher?.stop?.();
     if (tickTimer) {
       clearInterval(tickTimer);
       tickTimer = null;

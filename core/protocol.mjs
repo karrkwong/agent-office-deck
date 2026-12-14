@@ -10,7 +10,16 @@ export const CONFIG_PATH = path.join(os.homedir(), '.agent-office-deck', 'office
 
 export const STATES = Object.freeze(['idle', 'working', 'approval', 'done', 'error']);
 export const DESKS_PER_PAGE = 10;
-export const FILTERS = Object.freeze(['all', 'active', 'antigravity', 'claude-code']);
+export const FILTERS = Object.freeze(['all', 'active', 'antigravity', 'claude-code', 'gemini']);
+
+export const VALID_SOURCES = Object.freeze([
+  'antigravity',
+  'claude-code',
+  'gemini',
+  'codex',
+  'openclaw',
+  'custom',
+]);
 
 export const VALID_EVENTS = new Set([
   'session_start',
@@ -35,6 +44,7 @@ export const VALID_APPROVAL_HINTS = new Set(['none', 'maybe_approval', 'immediat
 export const DEFAULT_APP_BY_SOURCE = Object.freeze({
   antigravity: 'Antigravity',
   'claude-code': 'Terminal',
+  gemini: 'Gemini',
   codex: 'Terminal',
   openclaw: 'Terminal',
   custom: '',
@@ -46,6 +56,7 @@ const TOOL_BADGE_EXACT = Object.freeze({
   request_user_input: 'ASK',
   ask: 'ASK',
   run_command: 'CMD',
+  run_shell_command: 'CMD',
   command_status: 'CMD',
   send_command_input: 'CMD',
   bash: 'CMD',
@@ -53,6 +64,7 @@ const TOOL_BADGE_EXACT = Object.freeze({
   exec: 'CMD',
   terminal: 'CMD',
   write_file: 'EDIT',
+  write_to_file: 'EDIT',
   edit_file: 'EDIT',
   replace_file_content: 'EDIT',
   multi_replace_file_content: 'EDIT',
@@ -60,19 +72,23 @@ const TOOL_BADGE_EXACT = Object.freeze({
   write: 'EDIT',
   notebookedit: 'EDIT',
   read_file: 'READ',
+  read_many_files: 'READ',
   view_file: 'READ',
   view_file_outline: 'READ',
   view_code_item: 'READ',
   grep_search: 'READ',
   find_by_name: 'READ',
   list_dir: 'READ',
+  list_directory: 'READ',
   read: 'READ',
   grep: 'READ',
   glob: 'READ',
   ls: 'READ',
   search_web: 'WEB',
+  google_web_search: 'WEB',
   read_url_content: 'WEB',
   webfetch: 'WEB',
+  web_fetch: 'WEB',
   websearch: 'WEB',
   browser: 'WEB',
   invoke_subagent: 'SUB',
@@ -138,11 +154,21 @@ export function hashAvatarId(seed) {
   return (hash >>> 0) % 8;
 }
 
-function normalizeSource(rawSource) {
+export function normalizeSource(rawSource) {
   const s = String(rawSource || '').trim().toLowerCase();
   if (!s) return 'custom';
   if (s === 'agy' || s === 'antigravity') return 'antigravity';
   if (s === 'claude' || s === 'claude_code' || s === 'claude-code') return 'claude-code';
+  if (
+    s === 'gem' ||
+    s === 'gemini' ||
+    s === 'gemini-cli' ||
+    s === 'gemini_cli' ||
+    s === 'gemini-desktop' ||
+    s === 'gemini_desktop'
+  ) {
+    return 'gemini';
+  }
   if (s === 'codex') return 'codex';
   if (s === 'openclaw') return 'openclaw';
   return s;
@@ -193,11 +219,19 @@ function defaultNameFromAgentId(agentId, source) {
   if (!id || id === 'default') {
     if (source === 'antigravity') return 'AGY Main';
     if (source === 'claude-code') return 'Claude';
+    if (source === 'gemini') return 'Gemini';
     return 'Agent';
   }
   // UUID -> compact readable badge
   if (/^[0-9a-f]{8}-[0-9a-f]{4}-/i.test(id)) {
-    const prefix = source === 'antigravity' ? 'AGY' : source === 'claude-code' ? 'CC' : 'AGT';
+    const prefix =
+      source === 'antigravity'
+        ? 'AGY'
+        : source === 'claude-code'
+        ? 'CC'
+        : source === 'gemini'
+        ? 'GEM'
+        : 'AGT';
     return `${prefix}-${id.slice(0, 4)}`;
   }
   return id;

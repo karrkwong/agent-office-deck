@@ -177,6 +177,12 @@ export const SOURCE_BADGES = {
     fg: '#fff7ed',
     border: '#fb923c'
   },
+  gemini: {
+    label: 'GEM',
+    bg: '#4338ca',
+    fg: '#eef2ff',
+    border: '#818cf8'
+  },
   codex: {
     label: 'CDX',
     bg: '#0f766e',
@@ -201,7 +207,8 @@ export const FILTER_LABELS = {
   all: { short: 'ALL', full: 'ALL AGENTS', bg: '#1e293b', border: '#38bdf8', fg: '#e0f2fe' },
   active: { short: 'ACT', full: 'ACTIVE ONLY', bg: '#064e3b', border: '#34d399', fg: '#d1fae5' },
   antigravity: { short: 'AGY', full: 'ANTIGRAVITY', bg: '#1e3a8a', border: '#60a5fa', fg: '#dbeafe' },
-  'claude-code': { short: 'CC', full: 'CLAUDE CODE', bg: '#7c2d12', border: '#fb923c', fg: '#ffedd5' }
+  'claude-code': { short: 'CC', full: 'CLAUDE CODE', bg: '#7c2d12', border: '#fb923c', fg: '#ffedd5' },
+  gemini: { short: 'GEM', full: 'GEMINI', bg: '#312e81', border: '#818cf8', fg: '#e0e7ff' }
 };
 
 export const AVATAR_PALETTES = [

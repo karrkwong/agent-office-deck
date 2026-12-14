@@ -38,7 +38,7 @@ PLUGINS = {
     "agentoffice": {
         "Name": "Agent Office Deck",
         "UUID": "com.local.agentoffice.plugin",
-        "Version": "1.0.0",
+        "Version": "1.1.0",
     },
     "geminiusage": {
         "Name": "Gemini Usage Monitor",

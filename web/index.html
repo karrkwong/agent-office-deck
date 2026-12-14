@@ -432,7 +432,7 @@
         <span class="pill done" id="statDone">DONE 0</span>
         <span class="pill err" id="statErr">ERR 0</span>
         <span class="pill" id="statPage">P1/1</span>
-        <span class="pill" id="statFilter">ALL</span>
+        <span class="pill" id="statFilter" onclick="cycleFilter(1)" style="cursor: pointer;" title="Click to cycle filter">ALL</span>
       </div>
     </header>
 
@@ -570,6 +570,13 @@
             <label class="field">
               Stale Timeout (ms)
               <input id="cfgStaleMs" type="number" min="1000" step="1000" />
+            </label>
+            <label class="field">
+              Gemini Desktop Watch
+              <span style="display:flex;align-items:center;gap:6px;min-height:29px;">
+                <input id="cfgGeminiWatch" type="checkbox" style="width:auto;" />
+                <span style="font-size:12px;color:var(--text);">Enabled</span>
+              </span>
             </label>
           </div>
 
@@ -843,6 +850,7 @@
       document.getElementById('cfgApprovalMs').value = cfg.approvalEscalateMs ?? 1500;
       document.getElementById('cfgDoneMs').value = cfg.doneAutoClearMs ?? 60000;
       document.getElementById('cfgStaleMs').value = cfg.staleTimeoutMs ?? 600000;
+      document.getElementById('cfgGeminiWatch').checked = cfg.geminiDesktopWatch !== false;
       editPinned = (cfg.pinnedDesks || []).map((p) => ({ ...p }));
       editPersonas = Object.entries(cfg.personas || {}).map(([key, val]) => ({
         key,
@@ -875,6 +883,7 @@
             <option value="">Any</option>
             <option value="antigravity" ${p.source === 'antigravity' ? 'selected' : ''}>antigravity</option>
             <option value="claude-code" ${p.source === 'claude-code' ? 'selected' : ''}>claude-code</option>
+            <option value="gemini" ${p.source === 'gemini' ? 'selected' : ''}>gemini</option>
             <option value="codex" ${p.source === 'codex' ? 'selected' : ''}>codex</option>
             <option value="openclaw" ${p.source === 'openclaw' ? 'selected' : ''}>openclaw</option>
           </select>
@@ -966,6 +975,7 @@
         approvalEscalateMs: Number(document.getElementById('cfgApprovalMs').value),
         doneAutoClearMs: Number(document.getElementById('cfgDoneMs').value),
         staleTimeoutMs: Number(document.getElementById('cfgStaleMs').value),
+        geminiDesktopWatch: Boolean(document.getElementById('cfgGeminiWatch').checked),
         pinnedDesks: editPinned,
         personas,
       };
@@ -981,6 +991,7 @@
     document.getElementById('cfgApprovalMs').addEventListener('input', markConfigDirty);
     document.getElementById('cfgDoneMs').addEventListener('input', markConfigDirty);
     document.getElementById('cfgStaleMs').addEventListener('input', markConfigDirty);
+    document.getElementById('cfgGeminiWatch').addEventListener('change', markConfigDirty);
 
     setAnimFps(10);
     refreshAll();

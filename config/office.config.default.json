@@ -4,6 +4,7 @@
   "approvalEscalateMs": 1500,
   "doneAutoClearMs": 60000,
   "staleTimeoutMs": 600000,
+  "geminiDesktopWatch": true,
   "pinnedDesks": [],
   "personas": {}
 }

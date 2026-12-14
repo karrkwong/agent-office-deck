@@ -1,6 +1,6 @@
 {
   "name": "agent-office-deck-plugin",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "description": "Ulanzi Deck plugin rendering live AI agent office cubicles and status hub.",
   "author": "karrkwong",
   "license": "MIT",

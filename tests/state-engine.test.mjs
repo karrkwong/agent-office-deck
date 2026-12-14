@@ -27,13 +27,19 @@ test('protocol contracts and helpers behave deterministically', () => {
   assert.equal(HUB_BASE_URL, 'http://127.0.0.1:3916');
   assert.equal(DESKS_PER_PAGE, 10);
   assert.deepEqual(STATES, ['idle', 'working', 'approval', 'done', 'error']);
-  assert.deepEqual(FILTERS, ['all', 'active', 'antigravity', 'claude-code']);
+  assert.deepEqual(FILTERS, ['all', 'active', 'antigravity', 'claude-code', 'gemini']);
 
   assert.equal(toolBadgeFor('ask_question'), 'ASK');
   assert.equal(toolBadgeFor('run_command'), 'CMD');
   assert.equal(toolBadgeFor('Bash'), 'CMD');
   assert.equal(toolBadgeFor('edit_file'), 'EDIT');
+  assert.equal(toolBadgeFor('write_to_file'), 'EDIT');
+  assert.equal(toolBadgeFor('replace_file_content'), 'EDIT');
+  assert.equal(toolBadgeFor('multi_replace_file_content'), 'EDIT');
   assert.equal(toolBadgeFor('read_file'), 'READ');
+  assert.equal(toolBadgeFor('view_file'), 'READ');
+  assert.equal(toolBadgeFor('find_by_name'), 'READ');
+  assert.equal(toolBadgeFor('grep_search'), 'READ');
   assert.equal(toolBadgeFor('search_web'), 'WEB');
   assert.equal(toolBadgeFor('invoke_subagent'), 'SUB');
   assert.equal(toolBadgeFor('unknown_xyz'), '');
@@ -60,6 +66,17 @@ test('protocol contracts and helpers behave deterministically', () => {
   assert.equal(norm.approvalHint, 'maybe_approval');
   assert.equal(norm.appName, 'Antigravity');
   assert.equal(norm.displayName, 'AGY-1234');
+
+  const gemNorm = normalizeAgentEvent({
+    agentId: 'gemini-desktop',
+    source: 'gemini',
+    event: 'tool_start',
+    toolName: 'write_to_file',
+    timestamp: 2000,
+  });
+  assert.equal(gemNorm.source, 'gemini');
+  assert.equal(gemNorm.appName, 'Gemini');
+  assert.equal(gemNorm.displayName, 'gemini-desktop');
 });
 
 test('5-state transitions, immediate approval, dismissAgent, and clearAllDone', () => {
@@ -232,6 +249,7 @@ test('atomic state file persistence and offline pendingEvents ingestion + config
     const saved = saveConfig(
       {
         approvalEscalateMs: 2200,
+        geminiDesktopWatch: false,
         pinnedDesks: [{ slot: 0, label: 'Lead', source: 'antigravity', avatarId: 3 }],
         personas: { 'my-bot': { displayName: 'CustomBot', avatarId: 5 } },
       },
@@ -239,6 +257,8 @@ test('atomic state file persistence and offline pendingEvents ingestion + config
     );
     const loaded = loadConfig(configPath);
     assert.equal(loaded.approvalEscalateMs, 2200);
+    assert.equal(loaded.geminiDesktopWatch, false);
+    assert.equal(loadConfig(path.join(dir, 'missing.json')).geminiDesktopWatch, true);
     assert.equal(saved.pinnedDesks.length, 1);
     assert.equal(loaded.personas['my-bot'].avatarId, 5);
 

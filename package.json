@@ -1,6 +1,6 @@
 {
   "name": "agent-office-deck",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "description": "Pixel-art virtual office for AI coding agents on Ulanzi D200X stream controllers, with a 1:1 web simulator.",
   "license": "MIT",
   "author": "karrkwong",
@@ -28,6 +28,7 @@
     "dev": "node core/hub-server.mjs",
     "install:plugin": "node scripts/install-plugin.mjs",
     "install:agy-hook": "node scripts/install-antigravity-hook.mjs",
+    "install:gemini-hook": "node scripts/install-gemini-hook.mjs",
     "install:profile": "python3 scripts/apply-d200x-profile.py"
   },
   "dependencies": {

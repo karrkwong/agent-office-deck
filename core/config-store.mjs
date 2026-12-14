@@ -12,6 +12,7 @@ export const BUILTIN_DEFAULT_CONFIG = Object.freeze({
   approvalEscalateMs: 1500,
   doneAutoClearMs: 60000,
   staleTimeoutMs: 600000,
+  geminiDesktopWatch: true,
   pinnedDesks: [],
   personas: {},
 });
@@ -39,6 +40,20 @@ function clampPositiveInt(value, fallback, min = 0) {
   const n = Number(value);
   if (!Number.isFinite(n) || n < min) return fallback;
   return Math.floor(n);
+}
+
+function normalizeBoolean(value, fallback = true) {
+  if (typeof value === 'boolean') return value;
+  if (typeof value === 'string') {
+    const lower = value.trim().toLowerCase();
+    if (lower === 'true' || lower === '1') return true;
+    if (lower === 'false' || lower === '0') return false;
+  }
+  if (typeof value === 'number') {
+    if (value === 1) return true;
+    if (value === 0) return false;
+  }
+  return Boolean(fallback);
 }
 
 function normalizePin(rawPin) {
@@ -118,6 +133,7 @@ export function normalizeConfig(rawConfig) {
     approvalEscalateMs: clampPositiveInt(input.approvalEscalateMs, defaults.approvalEscalateMs, 0),
     doneAutoClearMs: clampPositiveInt(input.doneAutoClearMs, defaults.doneAutoClearMs, 100),
     staleTimeoutMs: clampPositiveInt(input.staleTimeoutMs, defaults.staleTimeoutMs, 1000),
+    geminiDesktopWatch: normalizeBoolean(input.geminiDesktopWatch, defaults.geminiDesktopWatch ?? true),
     pinnedDesks,
     personas: normalizePersonas(input.personas),
   };

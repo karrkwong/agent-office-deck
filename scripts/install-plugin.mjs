@@ -20,7 +20,7 @@ const ULANZI_PLUGINS_DIR = path.join(
 );
 const DEST_PLUGIN = path.join(ULANZI_PLUGINS_DIR, PLUGIN_FOLDER_NAME);
 
-const BUNDLE_DIRS = ['core', 'renderer', 'web', 'config'];
+const BUNDLE_DIRS = ['core', 'renderer', 'web', 'config', 'adapters'];
 
 function copyRecursive(src, dest) {
   fs.cpSync(src, dest, { recursive: true, force: true });

@@ -105,10 +105,31 @@ test('virtual pagination across 15 agents, filters, off-page approvals, and urge
   assert.equal(snap.desks.filter((d) => d.occupied).length, 8);
   assert.equal(snap.desks.filter((d) => d.occupied).every((d) => d.source === 'antigravity'), true);
 
-  // Cycle filter: antigravity -> claude-code -> all -> active
+  // Cycle filter: antigravity -> claude-code -> gemini -> all -> active
   assert.equal(manager.cycleFilter(1), 'claude-code');
+  assert.equal(manager.cycleFilter(1), 'gemini');
   assert.equal(manager.cycleFilter(1), 'all');
   assert.equal(manager.cycleFilter(1), 'active');
+
+  manager.setFilter('gemini');
+  const gemSnap = manager.buildSnapshot(
+    [
+      ...agents,
+      {
+        agentId: 'gemini-desktop',
+        source: 'gemini',
+        role: 'Gemini',
+        displayName: 'Gemini',
+        status: 'working',
+        startedAt: 2000,
+        updatedAt: 2000,
+      },
+    ],
+    20000
+  );
+  assert.equal(gemSnap.filter, 'gemini');
+  assert.equal(gemSnap.desks.filter((d) => d.occupied).length, 1);
+  assert.equal(gemSnap.desks[0].source, 'gemini');
 });
 
 test('hub-server HTTP endpoints, actions, simulation, and config updates work end-to-end', async () => {
@@ -231,6 +252,40 @@ test('hub-server HTTP endpoints, actions, simulation, and config updates work en
       })
     ).json();
     assert.equal(clearAll.snapshot.counts.total, 0);
+  } finally {
+    await hub.stop();
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('hub-server forwards geminiLogDir to Gemini desktop watcher and respects geminiDesktopWatch config', async () => {
+  const dir = makeTempDir();
+  const logDir = path.join(dir, 'gemini-logs');
+  fs.mkdirSync(logDir, { recursive: true });
+  const logFile = path.join(logDir, 'diagnostic20261214-120000-1.log');
+  fs.writeFileSync(logFile, '', 'utf8');
+
+  const configPath = path.join(dir, 'office.config.json');
+  const stateFilePath = path.join(dir, 'state.json');
+
+  const hub = createOfficeHub({
+    port: 0,
+    configPath,
+    stateFilePath,
+    autoTickMs: 0,
+    geminiLogDir: logDir,
+  });
+
+  try {
+    await hub.start();
+    fs.appendFileSync(logFile, '[AppFlow] agentModeTask: started\n[ClientTools] Executing function call: write_to_file\n', 'utf8');
+    await new Promise((r) => setTimeout(r, 650));
+    const snap = hub.getSnapshot();
+    const gem = snap.allAgents.find((a) => a.agentId === 'gemini-desktop');
+    assert.equal(gem?.source, 'gemini');
+    assert.equal(gem?.status, 'working');
+    assert.equal(gem?.toolBadge, 'EDIT');
+    assert.equal(gem?.appName, 'Gemini');
   } finally {
     await hub.stop();
     fs.rmSync(dir, { recursive: true, force: true });

@@ -6,6 +6,8 @@ import {
 } from './protocol.mjs';
 import { BUILTIN_DEFAULT_CONFIG, normalizeConfig } from './config-store.mjs';
 
+export const FILTER_ORDER = FILTERS;
+
 function matchesPin(agent, pin) {
   if (!pin) return false;
   if (pin.source && agent.source !== pin.source) return false;
@@ -29,6 +31,8 @@ function matchesFilter(agent, filter) {
       return agent.source === 'antigravity';
     case 'claude-code':
       return agent.source === 'claude-code';
+    case 'gemini':
+      return agent.source === 'gemini';
     case 'all':
     default:
       return true;

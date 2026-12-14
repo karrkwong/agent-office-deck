@@ -1,6 +1,6 @@
 # Agent Office Deck
 
-[![Version](https://img.shields.io/badge/version-1.0.0-0ea5e9)](./package.json)
+[![Version](https://img.shields.io/badge/version-1.1.0-0ea5e9)](./package.json)
 [![Node.js](https://img.shields.io/badge/node-%3E%3D20.0.0-10b981)](./package.json)
 [![License: MIT](https://img.shields.io/badge/license-MIT-a78bfa)](./LICENSE)
 
@@ -28,16 +28,17 @@ Turn your **Ulanzi D200X** stream controller—or any web browser—into a live 
 
 ---
 
-## What's Supported (v1.0)
+## What's Supported (v1.1)
 
 | Area | Support | Status |
 | :--- | :--- | :--- |
 | **Hardware** | **Ulanzi D200X** & Browser Simulator | Verified on D200X *(D200 / D200H not supported yet)* |
-| **OS** | **macOS** *(full)* · Windows / Linux *(browser only)* | Physical hardware setup is macOS-only in v1.0 |
-| **AI Agents** | **Antigravity** *(incl. Subagents & Swarm)* | **Verified** |
-| **Other Agents** | **Claude Code** & **Custom HTTP** | **Unverified** — hook script and HTTP endpoint are included, not yet verified in real use |
+| **OS** | **macOS** *(full)* · Windows / Linux *(browser only)* | Physical hardware setup is macOS-only in v1.1 |
+| **Antigravity** | **Antigravity** *(incl. Subagents & Swarm)* | **Verified** |
+| **Gemini** | **Gemini Desktop (macOS)** & **Gemini CLI** | **Added in v1.1** — verified via Hub smoke tests *(live app sessions still being tested)* |
+| **Claude Code & Custom HTTP** | **Claude Code** & **Custom HTTP** | **Experimental / Unverified** — hook script and HTTP endpoint are included, not yet verified in real use |
 
-> **Note:** Only **Antigravity** has been verified so far. Support for Claude Code and other agents is experimental and has not been verified yet.
+> **Note:** **Antigravity** is fully verified. **Gemini Desktop (macOS)** and **Gemini CLI** are newly added in v1.1 (smoke-tested). **Claude Code** and **Custom HTTP** remain experimental / unverified.
 
 ---
 
@@ -63,6 +64,7 @@ Requires **Node.js 20+**, **Ulanzi Studio**, and **Python 3** with Pillow (`pip3
 ```bash
 npm run install:plugin
 npm run install:agy-hook
+npm run install:gemini-hook   # Optional: connect Gemini CLI
 npm run install:profile
 ```
 

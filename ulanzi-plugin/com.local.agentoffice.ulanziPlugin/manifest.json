@@ -3,7 +3,7 @@
   "Name": "Agent Office Deck",
   "Description": "Live pixel-art AI Agent office cubicles, approval alerts, and one-tap focus on your Ulanzi D200X.",
   "Author": "karrkwong",
-  "Version": "1.0.0",
+  "Version": "1.1.0",
   "Icon": "resources/icon.png",
   "Category": "Agent Office",
   "CategoryIcon": "resources/icon.png",
@@ -92,7 +92,7 @@
     },
     {
       "Name": "Office Filter Knob",
-      "Tooltip": "Rotate or press to cycle agent source filters (all / active / antigravity / claude-code).",
+      "Tooltip": "Rotate or press to cycle agent source filters (all / active / antigravity / claude-code / gemini).",
       "Icon": "resources/icon.png",
       "UUID": "com.local.agentoffice.plugin.filterknob",
       "States": [
