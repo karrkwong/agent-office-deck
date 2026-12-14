@@ -26,11 +26,13 @@ const [
     renderPageKnobSvg,
     renderFilterKnobSvg,
   },
+  { renderUsageTileSvg },
 ] = await Promise.all([
   import(pathToFileURL(resolveSharedModule('core/hub-server.mjs')).href),
   import(pathToFileURL(resolveSharedModule('core/protocol.mjs')).href),
   import(pathToFileURL(resolveSharedModule('renderer/desk-renderer.mjs')).href),
   import(pathToFileURL(resolveSharedModule('renderer/banner-renderer.mjs')).href),
+  import(pathToFileURL(resolveSharedModule('renderer/usage-renderer.mjs')).href),
 ]);
 
 const HUB_BASE_URL = protocolMod.HUB_BASE_URL || 'http://127.0.0.1:3916';
@@ -41,6 +43,7 @@ const ACTION_DESK = 'com.local.agentoffice.plugin.desk';
 const ACTION_ACTION = 'com.local.agentoffice.plugin.action';
 const ACTION_BANNER = 'com.local.agentoffice.plugin.banner';
 const ACTION_PAGE = 'com.local.agentoffice.plugin.page';
+const ACTION_USAGE = 'com.local.agentoffice.plugin.usage';
 const ACTION_PAGE_KNOB = 'com.local.agentoffice.plugin.pageknob';
 const ACTION_FILTER_KNOB = 'com.local.agentoffice.plugin.filterknob';
 
@@ -130,6 +133,14 @@ function resolvePageDirection(settings, key) {
   return 'prev';
 }
 
+function resolveUsageSlot(settings, key) {
+  if (settings?.slot === 'secondary' || settings?.slot === 'primary') {
+    return settings.slot;
+  }
+  if (key === '1_2') return 'secondary';
+  return 'primary';
+}
+
 function isEncoderInstance(actionUuid, key) {
   return (
     actionUuid === ACTION_PAGE_KNOB ||
@@ -146,6 +157,7 @@ const hub = createOfficeHub({
     renderPageKeySvg,
     renderPageKnobSvg,
     renderFilterKnobSvg,
+    renderUsageTileSvg,
   },
   focusApp: focusMacApp,
   openConsole: openWebConsole,
@@ -179,6 +191,11 @@ function renderPayloadForInstance(inst, snapshot, frame) {
       const dir = resolvePageDirection(inst.settings, inst.key);
       const res = renderPageKeySvg(dir, snapshot, frame);
       return { dataUrl: res.dataUrl, text: '', animated: Boolean(res.animated) };
+    }
+    case ACTION_USAGE: {
+      const slot = resolveUsageSlot(inst.settings, inst.key);
+      const res = renderUsageTileSvg(snapshot?.usage, slot);
+      return { dataUrl: res.dataUrl, text: '', animated: false };
     }
     case ACTION_PAGE_KNOB: {
       const res = renderPageKnobSvg(snapshot);
@@ -228,6 +245,13 @@ function computeDiscreteStateKey(inst, snapshot) {
       const dir = resolvePageDirection(inst.settings, inst.key);
       const hasOff = Boolean(snapshot?.hasApprovalOffPage?.[dir]);
       return `${dir}|${hasOff ? 1 : 0}|${snapshot?.page ?? 0}/${snapshot?.totalPages ?? 1}`;
+    }
+    case ACTION_USAGE: {
+      const slot = resolveUsageSlot(inst.settings, inst.key);
+      const u = snapshot?.usage || {};
+      const active = u.active || {};
+      const m = (slot === 'secondary' ? active.secondary : active.primary) || {};
+      return `${slot}|${u.selectionMode || 'auto'}|${u.activeProvider || ''}|${m.title || ''}|${m.valueText || ''}|${m.pct ?? ''}|${m.subLeft || ''}|${m.subRight || ''}|${active.stale ? 1 : 0}`;
     }
     case ACTION_PAGE_KNOB:
       return `${snapshot?.page ?? 0}/${snapshot?.totalPages ?? 1}`;
@@ -601,6 +625,10 @@ async function handleRun(msg) {
       await Promise.resolve(hub.stepPage(dir === 'next' ? 1 : -1));
       break;
     }
+    case ACTION_USAGE: {
+      await Promise.resolve(hub.cycleUsageProvider(1));
+      break;
+    }
     case ACTION_PAGE_KNOB: {
       openWebConsole();
       break;
@@ -653,7 +681,7 @@ $UD.onConnected(() => {
     clearTimeout(disconnectExitTimer);
     disconnectExitTimer = null;
   }
-  log('connected v1.0.0');
+  log('connected v1.1.0');
   syncAnimationTimer();
   renderAllInstances(true);
 });

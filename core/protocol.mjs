@@ -17,6 +17,8 @@ export const VALID_SOURCES = Object.freeze([
   'claude-code',
   'gemini',
   'codex',
+  'trae',
+  'workbuddy',
   'openclaw',
   'custom',
 ]);
@@ -46,6 +48,8 @@ export const DEFAULT_APP_BY_SOURCE = Object.freeze({
   'claude-code': 'Terminal',
   gemini: 'Gemini',
   codex: 'Terminal',
+  trae: 'TRAE SOLO CN',
+  workbuddy: 'WorkBuddy',
   openclaw: 'Terminal',
   custom: '',
 });

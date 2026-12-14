@@ -17,6 +17,7 @@ import { createSeatManager } from './seat-manager.mjs';
 import { createStateEngine } from './state-engine.mjs';
 import { createLoungeEngine } from './lounge-engine.mjs';
 import { createVisitEngine } from './visit-engine.mjs';
+import { createUsageEngine } from './usage-engine.mjs';
 import { createGeminiDesktopWatcher } from '../adapters/gemini-desktop/watcher.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -127,6 +128,19 @@ function createFallbackRenderers() {
 </svg>`;
       return { svg, dataUrl: toDataUrl(svg), text };
     },
+
+    renderUsageTileSvg(usageState, slot = 'primary') {
+      const metric = slot === 'secondary' ? usageState?.active?.secondary : usageState?.active?.primary;
+      const badge = escapeXml(usageState?.active?.badge || 'AGY');
+      const val = escapeXml(metric?.valueText || '--');
+      const title = escapeXml(metric?.title || (slot === 'secondary' ? 'WEEKLY' : '5H REMAIN'));
+      const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="200" height="200" viewBox="0 0 200 200">
+  <rect width="200" height="200" rx="14" fill="#14161b" stroke="#272c38" stroke-width="4"/>
+  <text x="20" y="38" fill="#cbd5e1" font-family="monospace" font-size="16" font-weight="bold">${badge} ${title}</text>
+  <text x="100" y="114" text-anchor="middle" fill="#3ecf6b" font-family="monospace" font-size="44" font-weight="bold">${val}</text>
+</svg>`;
+      return { svg, dataUrl: toDataUrl(svg), animated: false };
+    },
   };
 }
 
@@ -235,14 +249,16 @@ export function createOfficeHub(options = {}) {
     if (!rendererLoadPromise) {
       rendererLoadPromise = (async () => {
         try {
-          const [deskMod, bannerMod] = await Promise.all([
+          const [deskMod, bannerMod, usageMod] = await Promise.all([
             import('../renderer/desk-renderer.mjs').catch(() => null),
             import('../renderer/banner-renderer.mjs').catch(() => null),
+            import('../renderer/usage-renderer.mjs').catch(() => null),
           ]);
           activeRenderers = {
             ...fallbackRenderers,
             ...(deskMod || {}),
             ...(bannerMod || {}),
+            ...(usageMod || {}),
           };
         } catch {
           activeRenderers = fallbackRenderers;
@@ -267,6 +283,18 @@ export function createOfficeHub(options = {}) {
           ...(options.geminiLogDir !== undefined ? { logDir: options.geminiLogDir } : {}),
         });
 
+  const usageEngine = createUsageEngine({
+    onUpdate: () => emitUpdate(),
+    enablePolling: options.enableUsageMonitor !== false,
+    enableFrontmostWatch: options.enableFrontmostWatch !== false,
+    ...(options.usageProviders ? { providers: options.usageProviders } : {}),
+    ...(options.usageProviderOptions ? { providerOptions: options.usageProviderOptions } : {}),
+    ...(options.detectFrontmostApp ? { detectFrontmostApp: options.detectFrontmostApp } : {}),
+    ...(options.usagePollIntervalMs !== undefined ? { pollIntervalMs: options.usagePollIntervalMs } : {}),
+    ...(options.usageFrontmostIntervalMs !== undefined ? { frontmostIntervalMs: options.usageFrontmostIntervalMs } : {}),
+    ...(options.usagePushTtlMs !== undefined ? { pushTtlMs: options.usagePushTtlMs } : {}),
+  });
+
   function getSnapshot(now = Date.now()) {
     const agents = stateEngine.getAgents();
     const baseSnap = seatManager.buildSnapshot(agents, now);
@@ -281,12 +309,14 @@ export function createOfficeHub(options = {}) {
       visitOverlay: visitRes.deskOverlays[idx] || null,
       passByOverlay: visitRes.passByOverlays?.[idx] || null,
     }));
+    const usage = usageEngine.syncAgents(agents, now);
     return {
       ...baseSnap,
       desks,
       lounge: loungeState,
       visits: visitRes.activeVisits,
       queuedVisits: visitRes.queuedVisits || [],
+      usage,
     };
   }
 
@@ -893,6 +923,29 @@ export function createOfficeHub(options = {}) {
     return activeRenderers.renderPageKnobSvg(snapshot);
   }
 
+  function renderUsageTile(slot = 'primary') {
+    const snapshot = getSnapshot();
+    return activeRenderers.renderUsageTileSvg(snapshot.usage, slot);
+  }
+
+  function cycleUsageProvider(delta = 1) {
+    const usage = usageEngine.cycleProvider(delta);
+    emitUpdate();
+    return { ok: true, usage, snapshot: getSnapshot() };
+  }
+
+  function setUsageProvider(providerOrMode) {
+    const usage = usageEngine.setProvider(providerOrMode);
+    emitUpdate();
+    return { ok: true, usage, snapshot: getSnapshot() };
+  }
+
+  function ingestUsage(payload) {
+    const usage = usageEngine.ingestUsagePush(payload);
+    emitUpdate();
+    return { ok: true, usage, snapshot: getSnapshot() };
+  }
+
   function renderFrame(frameIndex = 0) {
     const snapshot = getSnapshot();
     const desks = [];
@@ -909,6 +962,8 @@ export function createOfficeHub(options = {}) {
     const pageNext = activeRenderers.renderPageKeySvg('next', snapshot, frameIndex);
     const knobPage = activeRenderers.renderPageKnobSvg(snapshot);
     const knobFilter = activeRenderers.renderFilterKnobSvg(snapshot);
+    const usagePrimary = activeRenderers.renderUsageTileSvg(snapshot.usage, 'primary');
+    const usageSecondary = activeRenderers.renderUsageTileSvg(snapshot.usage, 'secondary');
     if (banner.animated || action.animated || pagePrev.animated || pageNext.animated) {
       animated = true;
     }
@@ -922,6 +977,8 @@ export function createOfficeHub(options = {}) {
       pageNext: { dataUrl: pageNext.dataUrl, animated: Boolean(pageNext.animated) },
       knobPage: { dataUrl: knobPage.dataUrl, text: knobPage.text || '' },
       knobFilter: { dataUrl: knobFilter.dataUrl, text: knobFilter.text || '' },
+      usagePrimary: { dataUrl: usagePrimary.dataUrl, animated: false },
+      usageSecondary: { dataUrl: usageSecondary.dataUrl, animated: false },
     };
   }
 
@@ -1034,6 +1091,44 @@ export function createOfficeHub(options = {}) {
           sendSvg(res, rendered.svg);
         } else {
           sendJson(res, 200, { kind, ...rendered });
+        }
+        return;
+      }
+
+      if (req.method === 'GET' && pathname.startsWith('/api/render/usage/')) {
+        await ensureRenderers();
+        const slot = pathname.slice('/api/render/usage/'.length);
+        if (slot !== 'primary' && slot !== 'secondary') {
+          sendJson(res, 400, { ok: false, error: 'Invalid usage slot (expected primary|secondary)' });
+          return;
+        }
+        const rendered = renderUsageTile(slot);
+        if (format === 'svg') {
+          sendSvg(res, rendered.svg);
+        } else {
+          sendJson(res, 200, { slot, ...rendered });
+        }
+        return;
+      }
+
+      if (req.method === 'GET' && pathname === '/api/usage') {
+        sendJson(res, 200, usageEngine.getSnapshot());
+        return;
+      }
+
+      if (req.method === 'POST' && pathname === '/api/usage') {
+        const body = await readRequestBody(req);
+        sendJson(res, 200, ingestUsage(body));
+        return;
+      }
+
+      if (req.method === 'POST' && pathname === '/api/usage/cycle') {
+        const body = await readRequestBody(req);
+        if (body.provider !== undefined || body.mode !== undefined) {
+          sendJson(res, 200, setUsageProvider(body.mode === 'auto' ? 'auto' : body.provider || body.mode));
+        } else {
+          const delta = body.delta !== undefined ? Number(body.delta) : 1;
+          sendJson(res, 200, cycleUsageProvider(delta));
         }
         return;
       }
@@ -1157,11 +1252,13 @@ export function createOfficeHub(options = {}) {
     }
 
     geminiWatcher?.start?.();
+    usageEngine.start();
 
     return { host, port: boundPort };
   }
 
   async function stop() {
+    usageEngine.stop();
     geminiWatcher?.stop?.();
     if (tickTimer) {
       clearInterval(tickTimer);
@@ -1200,6 +1297,12 @@ export function createOfficeHub(options = {}) {
     renderAction,
     renderPageKey,
     renderKnob,
+    renderUsageTile,
+    cycleUsageProvider,
+    setUsageProvider,
+    ingestUsage,
+    getUsageSnapshot: (now) => usageEngine.getSnapshot(now),
+    refreshUsage: (now) => usageEngine.refreshNow(now),
     renderFrame,
     ensureRenderers,
   };

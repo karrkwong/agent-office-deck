@@ -433,6 +433,7 @@
         <span class="pill err" id="statErr">ERR 0</span>
         <span class="pill" id="statPage">P1/1</span>
         <span class="pill" id="statFilter" onclick="cycleFilter(1)" style="cursor: pointer;" title="Click to cycle filter">ALL</span>
+        <span class="pill" id="statUsage" onclick="cycleUsage(1)" style="cursor: pointer;" title="Click to switch Usage platform / AUTO">AUTO·AGY</span>
       </div>
     </header>
 
@@ -475,17 +476,9 @@
           <button class="key-cell" onclick="pressDesk(8)" title="Desk 8 (3_1)"><span class="key-coord">3_1</span><img id="img-desk-8" alt="Desk 8" /></button>
           <button class="key-cell" onclick="pressDesk(9)" title="Desk 9 (4_1)"><span class="key-coord">4_1</span><img id="img-desk-9" alt="Desk 9" /></button>
 
-          <!-- Row 2: Custom Slot 1 (0_2), Custom Slot 2 (1_2), Action (2_2), Wide Banner (3_2 span 2) -->
-          <div class="key-cell" title="Optional Custom Slot 1 (0_2 · e.g. Usage Monitor)" style="cursor: default; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:4px; background:#14161b; border-color:#334155;">
-            <span class="key-coord">0_2</span>
-            <span style="font-size:11px; font-weight:800; color:#94a3b8;">CUSTOM 1</span>
-            <span style="font-size:10px; color:var(--muted);">Optional Slot</span>
-          </div>
-          <div class="key-cell" title="Optional Custom Slot 2 (1_2 · e.g. Usage Monitor)" style="cursor: default; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:4px; background:#14161b; border-color:#334155;">
-            <span class="key-coord">1_2</span>
-            <span style="font-size:11px; font-weight:800; color:#94a3b8;">CUSTOM 2</span>
-            <span style="font-size:10px; color:var(--muted);">Optional Slot</span>
-          </div>
+          <!-- Row 2: Usage Primary (0_2), Usage Secondary (1_2), Action (2_2), Wide Banner (3_2 span 2) -->
+          <button class="key-cell" onclick="cycleUsage(1)" title="Usage Primary (0_2) — Click to switch AI platform / AUTO"><span class="key-coord">0_2</span><img id="img-usage-primary" alt="Usage Primary" /></button>
+          <button class="key-cell" onclick="cycleUsage(1)" title="Usage Secondary (1_2) — Click to switch AI platform / AUTO"><span class="key-coord">1_2</span><img id="img-usage-secondary" alt="Usage Secondary" /></button>
           <button class="key-cell" onclick="pressAction()" title="Action Key (2_2)"><span class="key-coord">2_2</span><img id="img-action" alt="Action Key" /></button>
           <div class="banner-cell" title="Break Room Lounge (3_2)">
             <span class="key-coord">3_2</span>
@@ -717,6 +710,8 @@
         if (data.pageNext) setImg('img-page-next', data.pageNext.dataUrl);
         if (data.knobPage) setImg('img-knob-page', data.knobPage.dataUrl);
         if (data.knobFilter) setImg('img-knob-filter', data.knobFilter.dataUrl);
+        if (data.usagePrimary) setImg('img-usage-primary', data.usagePrimary.dataUrl);
+        if (data.usageSecondary) setImg('img-usage-secondary', data.usageSecondary.dataUrl);
 
         anyAnimated = Boolean(data.animated);
         const effInterval = resolveEffectiveIntervalMs();
@@ -769,6 +764,12 @@
       document.getElementById('statErr').textContent = `ERR ${c.error ?? 0}`;
       document.getElementById('statPage').textContent = `P${(s.page ?? 0) + 1}/${s.totalPages ?? 1}`;
       document.getElementById('statFilter').textContent = String(s.filter || 'all').toUpperCase();
+      const usageEl = document.getElementById('statUsage');
+      if (usageEl && s.usage) {
+        const modeTag = s.usage.selectionMode === 'pinned' ? 'LOCK' : 'AUTO';
+        const badge = s.usage.active?.badge || String(s.usage.activeProvider || 'AGY').toUpperCase();
+        usageEl.textContent = `${modeTag}·${badge}`;
+      }
     }
 
     function renderRoster(s) {
@@ -824,6 +825,15 @@
     async function cycleFilter(delta) {
       const res = await api('POST', '/api/filter', { delta });
       showToast(`Filter: ${res.filter.toUpperCase()}`);
+      await refreshAll();
+    }
+
+    async function cycleUsage(delta) {
+      const res = await api('POST', '/api/usage/cycle', { delta });
+      const u = res.usage || {};
+      const modeTag = u.selectionMode === 'pinned' ? 'LOCK' : 'AUTO';
+      const label = u.active?.label || u.activeProvider || 'Antigravity';
+      showToast(`Usage: ${modeTag} · ${label}`);
       await refreshAll();
     }
 
@@ -885,6 +895,8 @@
             <option value="claude-code" ${p.source === 'claude-code' ? 'selected' : ''}>claude-code</option>
             <option value="gemini" ${p.source === 'gemini' ? 'selected' : ''}>gemini</option>
             <option value="codex" ${p.source === 'codex' ? 'selected' : ''}>codex</option>
+            <option value="trae" ${p.source === 'trae' ? 'selected' : ''}>trae</option>
+            <option value="workbuddy" ${p.source === 'workbuddy' ? 'selected' : ''}>workbuddy</option>
             <option value="openclaw" ${p.source === 'openclaw' ? 'selected' : ''}>openclaw</option>
           </select>
           <input type="text" placeholder="Role" value="${escapeAttr(p.role || '')}" />

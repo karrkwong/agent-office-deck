@@ -422,7 +422,12 @@ def main() -> int:
     parser.add_argument(
         "--with-gemini-usage",
         action="store_true",
-        help="Optional: bind keys 0_2 / 1_2 to Gemini Usage Monitor (if installed); left empty by default.",
+        help="Optional legacy mode: bind keys 0_2 / 1_2 to standalone Gemini Usage Monitor plugin instead of built-in Usage Monitor.",
+    )
+    parser.add_argument(
+        "--no-usage",
+        action="store_true",
+        help="Leave keys 0_2 / 1_2 empty instead of binding the built-in Usage Monitor.",
     )
     parser.add_argument(
         "--set-default",
@@ -501,7 +506,7 @@ def main() -> int:
         shutil.copy2(PLUGIN_ICON, img_dir / "action_default.png")
         shutil.copy2(PLUGIN_ICON, img_dir / "page_prev.png")
         shutil.copy2(PLUGIN_ICON, img_dir / "page_next.png")
-        if args.with_gemini_usage:
+        if args.with_gemini_usage and not args.no_usage:
             prepare_usage_icon(
                 img_dir / "usage_0_2_5h.png",
                 [old_office_dir, antigravity_dir],
@@ -516,6 +521,9 @@ def main() -> int:
                 "WK",
                 (167, 139, 250),
             )
+        elif not args.no_usage:
+            render_knob_placeholder(img_dir / "usage_0_2_primary.png", "5H", (96, 165, 250))
+            render_knob_placeholder(img_dir / "usage_1_2_secondary.png", "WK", (167, 139, 250))
         render_banner_fallback_icon(img_dir / "k3_2.png")
         render_knob_placeholder(img_dir / "knob_2_3_page.png", "PAGE", (56, 189, 248))
         render_profile_knob_icon(img_dir / "knob_3_3_profile.png")
@@ -552,7 +560,7 @@ def main() -> int:
                 view_param=[vp("desk_default.png", "")],
             )
 
-        if args.with_gemini_usage:
+        if args.with_gemini_usage and not args.no_usage:
             keypad_actions["0_2"] = make_plugin_action(
                 action_uuid="com.local.geminiusage.plugin.status",
                 name="5h Remaining",
@@ -566,6 +574,19 @@ def main() -> int:
                 action_param={"mode": "weekly"},
                 view_param=[vp("usage_1_2_weekly.png", "")],
                 plugin_key="geminiusage",
+            )
+        elif not args.no_usage:
+            keypad_actions["0_2"] = make_plugin_action(
+                action_uuid="com.local.agentoffice.plugin.usage",
+                name="Usage Primary",
+                action_param={"slot": "primary"},
+                view_param=[vp("usage_0_2_primary.png", "")],
+            )
+            keypad_actions["1_2"] = make_plugin_action(
+                action_uuid="com.local.agentoffice.plugin.usage",
+                name="Usage Secondary",
+                action_param={"slot": "secondary"},
+                view_param=[vp("usage_1_2_secondary.png", "")],
             )
 
         keypad_actions["2_2"] = make_plugin_action(

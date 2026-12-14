@@ -73,6 +73,21 @@
       ]
     },
     {
+      "Name": "Usage Monitor",
+      "Tooltip": "Auto-switching AI quota & usage tile (0_2 primary / 1_2 secondary). Press to switch platform or return to Auto.",
+      "Icon": "resources/icon.png",
+      "UUID": "com.local.agentoffice.plugin.usage",
+      "States": [
+        {
+          "Image": "resources/icon.png"
+        }
+      ],
+      "SupportedInMultiActions": false,
+      "Controllers": [
+        "Keypad"
+      ]
+    },
+    {
       "Name": "Office Page Knob",
       "Tooltip": "Rotate to switch office pages; press to open Web Console.",
       "Icon": "resources/icon.png",

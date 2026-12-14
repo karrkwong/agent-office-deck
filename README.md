@@ -16,6 +16,7 @@ Turn your **Ulanzi D200X** stream controller—or any web browser—into a live 
 - **Work vs. off-duty at a glance** — Finished agents power off their monitors and kick back (chair spins, coffee breaks, paper planes) before clocking out.
 - **A live break room on the wide screen** — Idle agents hang out in the lounge and walk to their desks when work starts. Tap to pan around.
 - **Teamwork across keys** — Agents walk from desk to desk to borrow files, chat, or line up at the lead's desk in Antigravity Swarm mode.
+- **Built-in multi-platform usage monitor** — Two bottom keys (`0_2` / `1_2`) automatically follow whichever AI tool you are using (5-hour quota, weekly limit, or session cost). Tap to switch tools or lock one in place.
 - **No hardware required to try** — Launch the built-in browser simulator to preview everything in seconds.
 
 **Active vs. Off-Duty Desks**
@@ -34,11 +35,12 @@ Turn your **Ulanzi D200X** stream controller—or any web browser—into a live 
 | :--- | :--- | :--- |
 | **Hardware** | **Ulanzi D200X** & Browser Simulator | Verified on D200X *(D200 / D200H not supported yet)* |
 | **OS** | **macOS** *(full)* · Windows / Linux *(browser only)* | Physical hardware setup is macOS-only in v1.1 |
-| **Antigravity** | **Antigravity** *(incl. Subagents & Swarm)* | **Verified** |
+| **Antigravity** | **Antigravity** *(Agents, Subagents, Swarm & Live Quota)* | **Verified** |
 | **Gemini** | **Gemini Desktop (macOS)** & **Gemini CLI** | **Added in v1.1** — verified via Hub smoke tests *(live app sessions still being tested)* |
+| **Usage Monitor** | **Antigravity · Codex · Claude Code · Trae · WorkBuddy · Custom HTTP** | **Verified** for Antigravity & Codex local sessions; Claude Code unverified live; Trae & WorkBuddy detect local app & accept HTTP push *(cloud-only quotas)* |
 | **Claude Code & Custom HTTP** | **Claude Code** & **Custom HTTP** | **Experimental / Unverified** — hook script and HTTP endpoint are included, not yet verified in real use |
 
-> **Note:** **Antigravity** is fully verified. **Gemini Desktop (macOS)** and **Gemini CLI** are newly added in v1.1 (smoke-tested). **Claude Code** and **Custom HTTP** remain experimental / unverified.
+> **Note:** **Antigravity** (desk tracking + live quota) and **Codex** (session quota reader) are verified against real local data. **Gemini Desktop / CLI**, **Claude Code**, **Trae**, and **WorkBuddy** support is newly added in v1.1 — Trae and WorkBuddy keep their quotas cloud-only, so they show local app status unless updated via `POST /api/usage`.
 
 ---
 
@@ -68,7 +70,7 @@ npm run install:gemini-hook   # Optional: connect Gemini CLI
 npm run install:profile
 ```
 
-Then restart **Ulanzi Studio** to start streaming live desks to your D200X. *(Tip: pass `--set-default` to `npm run install:profile` if you want `Agent_Office` as your global default profile.)*
+Then restart **Ulanzi Studio** to start streaming live desks and live AI usage to your D200X. *(Tip: pass `--set-default` to `npm run install:profile` if you want `Agent_Office` as your global default profile.)*
 
 ### 3. Connect Claude Code or Any Custom Tool *(Experimental / Unverified)*
 
@@ -88,6 +90,17 @@ curl -sS -X POST http://127.0.0.1:3916/api/event \
     "event": "tool_start",
     "toolName": "run_command",
     "appName": "Terminal"
+  }'
+```
+
+**Push custom usage metrics to the bottom usage keys** (`0_2` & `1_2`):
+```bash
+curl -sS -X POST http://127.0.0.1:3916/api/usage \
+  -H 'Content-Type: application/json' \
+  -d '{
+    "provider": "trae",
+    "remainingPct": 82,
+    "weeklyRemainingPct": 90
   }'
 ```
 
